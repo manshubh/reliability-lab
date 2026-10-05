@@ -22,6 +22,22 @@ REGISTRY_PORT=5001
 # The Docker network kind puts its nodes on. Other kind clusters share it.
 NETWORK=kind
 
+# Pull-through caches, one per registry the lab's images come from. A new
+# cluster's nodes start empty, so without them every image would be
+# downloaded again for every cluster. One line per cache: its container name
+# (its volume has the same name), the registry it stands in for, and that
+# registry's endpoint. Images named docker.io/... are served from
+# registry-1.docker.io.
+CACHES="lab-cache-docker docker.io https://registry-1.docker.io
+lab-cache-quay quay.io https://quay.io
+lab-cache-ghcr ghcr.io https://ghcr.io
+lab-cache-k8s registry.k8s.io https://registry.k8s.io"
+
+# How long a wait for new pods allows for their image pulls. The first run on
+# a machine downloads every image the lab uses, which takes tens of minutes
+# on a slow link; later clusters get them from the caches in seconds.
+PULL_TIMEOUT=30m
+
 # The repository root, so the scripts work from any directory.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # Downloads are kept here, ignored by git, so a second run doesn't fetch them

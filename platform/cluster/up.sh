@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Bring the lab cluster and its local registry to the desired state: create
-# what is missing, start what is stopped, and leave alone what already works.
-# Safe to run again at any time.
+# Bring the lab cluster, its local registry and its image caches to the
+# desired state: create what is missing, start what is stopped, and leave
+# alone what already works. Safe to run again at any time.
 #
 # Run it with `make up`, which puts the pinned kind and kubectl first on PATH.
 # Host ports: LAB_GATEWAY_PORT (default 8080) and LAB_GRAFANA_PORT (default
@@ -25,8 +25,11 @@ cluster_exists() {
   kind get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null
 }
 
-registry_state() {
-  docker inspect --format '{{.State.Status}}' "$REGISTRY" 2>/dev/null || true
+# container_state NAME: running, exited, ... or nothing when there is no such
+# container. `docker container inspect`, because a plain `docker inspect`
+# also finds volumes, and each cache's volume has its container's name.
+container_state() {
+  docker container inspect --format '{{.State.Status}}' "$1" 2>/dev/null || true
 }
 
 # port_in_use PORT: true when something on this machine accepts connections
@@ -73,7 +76,7 @@ preflight() {
     check_port_free "$GATEWAY_PORT" "or pick another port, for example: LAB_GATEWAY_PORT=18080 make up"
     check_port_free "$GRAFANA_PORT" "or pick another port, for example: LAB_GRAFANA_PORT=13000 make up"
   fi
-  if [ -z "$(registry_state)" ]; then
+  if [ -z "$(container_state "$REGISTRY")" ]; then
     check_port_free "$REGISTRY_PORT" "as the registry's port is fixed: image names contain it."
   fi
   echo "    Docker $out"
@@ -131,7 +134,7 @@ wait_for_nodes() {
 }
 
 start_registry() {
-  case $(registry_state) in
+  case $(container_state "$REGISTRY") in
     running)
       echo "    registry '$REGISTRY' is already running"
       ;;
@@ -148,16 +151,64 @@ start_registry() {
   esac
 }
 
+# One pull-through cache per upstream registry (CACHES in common.sh): the
+# same registry image as above, in proxy mode. It answers a pull from what it
+# has stored, and fetches and stores what it hasn't. The storage is a named
+# volume, which outlives the container: `make down` removes the containers
+# and keeps the volumes, so the next cluster pulls from this machine instead
+# of the internet. No host ports: only the nodes use them, over kind's network.
+#
+# Nothing expires (TTL 0). Every image is pinned by digest, and what a digest
+# names can't change, so cached content never goes stale; with a TTL, the
+# cache would delete each image a fixed time after first fetching it, used or
+# not, and download the same bytes again. Instead, the size of each cache is
+# printed here on every run, so growth is seen, and `make clean` empties them.
+start_caches() {
+  local name registry upstream
+  while read -r name registry upstream; do
+    case $(container_state "$name") in
+      running) ;;
+      "")
+        docker run --detach --name "$name" --network "$NETWORK" --restart unless-stopped \
+          --volume "$name:/var/lib/registry" \
+          --env "REGISTRY_PROXY_REMOTEURL=$upstream" --env REGISTRY_PROXY_TTL=0 \
+          "$REGISTRY_IMAGE" >/dev/null
+        ;;
+      *)
+        docker start "$name" >/dev/null
+        ;;
+    esac
+    echo "    $name: $registry, $(docker exec "$name" du -sh /var/lib/registry | cut -f1) stored"
+  done <<<"$CACHES"
+}
+
+# write_hosts_toml NODE REGISTRY CONTENT: tell NODE's containerd how to reach
+# REGISTRY. containerd reads these files at each pull, so no restart is needed.
+write_hosts_toml() {
+  local dir="/etc/containerd/certs.d/$2"
+  docker exec "$1" mkdir -p "$dir"
+  printf '%s\n' "$3" | docker exec -i "$1" cp /dev/stdin "$dir/hosts.toml"
+}
+
 # Make the image name localhost:5001/... work everywhere. On the laptop,
 # localhost:5001 is the published registry port. Inside a node container,
 # localhost is the node itself, so containerd is told to fetch from the
-# registry container instead. containerd reads these files at each pull, so
-# no restart is needed.
-point_nodes_at_registry() {
-  local node dir="/etc/containerd/certs.d/localhost:$REGISTRY_PORT"
+# registry container instead.
+#
+# Then send each upstream registry's pulls through its cache. `server` is the
+# registry itself: containerd tries the cache first and falls back to the
+# server when the cache doesn't answer, so a stopped cache slows a pull
+# down but never breaks it. The cache can only pull, never push.
+point_nodes_at_registries() {
+  local node name registry upstream
   for node in $(kind get nodes --name "$CLUSTER"); do
-    docker exec "$node" mkdir -p "$dir"
-    printf '[host."http://%s:5000"]\n' "$REGISTRY" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
+    write_hosts_toml "$node" "localhost:$REGISTRY_PORT" "[host.\"http://$REGISTRY:5000\"]"
+    while read -r name registry upstream; do
+      write_hosts_toml "$node" "$registry" "server = \"$upstream\"
+
+[host.\"http://$name:5000\"]
+  capabilities = [\"pull\", \"resolve\"]"
+    done <<<"$CACHES"
     echo "    $node"
   done
 }
@@ -184,7 +235,8 @@ step "create the cluster" create_cluster
 step "start stopped nodes" start_stopped_nodes
 step "wait for nodes to be Ready" wait_for_nodes
 step "start the registry" start_registry
-step "point nodes at the registry" point_nodes_at_registry
+step "start the image caches" start_caches
+step "point nodes at the registries" point_nodes_at_registries
 step "publish the registry's location" publish_registry_config
 show_endpoints
 summary

@@ -146,15 +146,18 @@ pr: lint test ## Run exactly what the pull request check runs
 ##@ Lab
 
 # up brings whatever exists to the desired state, so it is safe to run again.
-.PHONY: up down
-up: | require-tools require-helm-diff ## Create the cluster, its local registry and the gateway (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
+.PHONY: up down clean
+up: | require-tools require-helm-diff ## Create the cluster, its registry, image caches and gateway (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
 	@platform/cluster/up.sh
 	@platform/gateway/up.sh
 
 # No require-tools here: cleanup must work even when the tools are missing,
 # and the script copes with whatever is or isn't installed.
-down: ## Delete the cluster and the registry; safe to run at any time
+down: ## Delete the lab, but keep what the image caches stored; safe to run at any time
 	@platform/cluster/down.sh
+
+clean: ## Delete the lab and what the image caches stored (the next up downloads every image)
+	@platform/cluster/down.sh --caches
 
 .PHONY: smoke
 smoke: | require-tools ## Check every user journey through the gateway

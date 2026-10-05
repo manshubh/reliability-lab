@@ -93,10 +93,10 @@ apply_gateway() {
 
 # helm-diff tells helmfile whether the release would change, so an unchanged
 # release is left alone: no upgrade, no new revision. The waits below allow
-# for image pulls, which take minutes on a slow link.
+# for image pulls (PULL_TIMEOUT in common.sh).
 install_traefik() {
   helmfile --file "$ROOT/platform/helmfile.yaml" apply
-  kubectl --context "$CONTEXT" --namespace gateway rollout status deployment/traefik --timeout=300s
+  kubectl --context "$CONTEXT" --namespace gateway rollout status deployment/traefik --timeout="$PULL_TIMEOUT"
 }
 
 # Programmed means Traefik has taken on the Gateway and serves its listener.
@@ -116,7 +116,7 @@ apply_routes() {
 wait_for_routes() {
   local condition
   kubectl --context "$CONTEXT" --namespace app wait --for=condition=Available \
-    deployment/api --timeout=300s
+    deployment/api --timeout="$PULL_TIMEOUT"
   for condition in Accepted ResolvedRefs; do
     kubectl --context "$CONTEXT" --namespace app wait --all httproute --timeout=60s \
       --for=jsonpath="{.status.parents[?(@.parentRef.name==\"lab\")].conditions[?(@.type==\"$condition\")].status}=True" \

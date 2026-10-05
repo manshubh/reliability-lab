@@ -74,10 +74,12 @@ make up                                            # create it, or repair it; sa
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
 make smoke                                         # check every user journey through the gateway
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
-make down                                          # delete everything make up created
+make down                                          # delete the lab; the image caches keep their contents
 ```
 
 `make up` sets kubectl's current context to `kind-lab`. If mise isn't activated in your shell, run the pinned kubectl as `mise exec -- kubectl`.
+
+The first `make up` on a machine downloads every image the lab runs, which takes a while on a slow link. Four pull-through caches, one per registry (Docker Hub, quay.io, ghcr.io and registry.k8s.io), keep each image they fetch in a Docker volume. `make down` keeps those volumes, so the next `make up` pulls from this machine in seconds; each run prints how much the caches hold. `make clean` deletes the lab and the caches' contents.
 
 The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafana and 5001 for the image registry. If 8080 or 3000 is taken, pick other ports when you create the cluster, for example `LAB_GATEWAY_PORT=18080 LAB_GRAFANA_PORT=13000 make up`.
 
