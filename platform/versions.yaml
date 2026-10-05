@@ -34,3 +34,17 @@ helm_diff_version: 3.15.13
 #   shasum -a 256 standard-install.yaml
 gateway_api_version: v1.6.1
 gateway_api_sha256: 24d931f22abd8e40c973264319ead7cfa09d0fb7716b7ab1ee2ff174cb063a73
+
+# Prometheus Operator CRDs (monitoring.coreos.com): the upstream
+# stripped-down-crds.yaml from this release, checked against the SHA-256 below
+# before anything is applied. It is the CRDs without their field descriptions,
+# a third of the full size (1.5 MB rather than 4.6 MB); the only loss is the
+# field help in `kubectl explain`. Bump it with the kube-prometheus-stack
+# chart, to the chart's appVersion: the operator version that the chart runs.
+# For a new version, take the checksum from the file's digest on the release
+# page, or:
+#   curl -fsSLO \
+#     https://github.com/prometheus-operator/prometheus-operator/releases/download/<version>/stripped-down-crds.yaml
+#   shasum -a 256 stripped-down-crds.yaml
+prometheus_operator_version: v0.94.1
+prometheus_operator_crds_sha256: e35c128e5ae8607e04fe92e7d6aae28c7fc9cf24262549a84904fa0042ac21ae

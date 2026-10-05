@@ -67,6 +67,30 @@ sha256() {
   shasum -a 256 "$1" | awk '{ print $1 }'
 }
 
+# fetch_pinned URL FILE SHA256 KEY: make FILE a copy of URL whose SHA-256 is
+# SHA256, downloading it unless a good copy is there already. On a mismatch
+# the copy is deleted and the script stops, before anything is applied. KEY
+# names the checksum's entry in platform/versions.yaml, for the message.
+fetch_pinned() {
+  local url=$1 file=$2 want=$3 key=$4 got
+  if [ -f "$file" ] && [ "$(sha256 "$file")" = "$want" ]; then
+    echo "    ${file#"$DOWNLOADS"/} already downloaded"
+    return
+  fi
+  rm -f "$file"
+  download "$url" "$file"
+  got=$(sha256 "$file")
+  if [ "$got" != "$want" ]; then
+    rm -f "$file"
+    {
+      echo "error: ${file#"$DOWNLOADS"/} doesn't match $key in platform/versions.yaml"
+      echo "  expected $want"
+      echo "  got      $got"
+    } >&2
+    die "nothing was applied. If you just changed the version, update the checksum (see the comment there); otherwise the download was damaged or altered."
+  fi
+}
+
 # pin KEY: print the value of KEY from platform/versions.yaml, or fail.
 pin() {
   local value
@@ -76,6 +100,42 @@ pin() {
     return 1
   fi
   echo "$value"
+}
+
+# One field manager for every server-side apply, run after run, whichever
+# script applies. Two managers setting the same fields would conflict.
+FIELD_MANAGER=lab
+
+# apply_files FILE...: server-side apply FILEs, unless that would change
+# nothing. Server-side, because a client-side apply compares lists with the
+# defaults the API server filled in, and so reports objects such as
+# HTTPRoutes as "configured" on every run. A server-side apply always reports
+# "serverside-applied", changed or not, so diff first: kubectl diff exits 0
+# when nothing would change, 1 when something would, and above 1 when it
+# can't tell (for example, when a namespace in the files doesn't exist yet).
+apply_files() {
+  local file args=()
+  for file in "$@"; do args+=(--filename "$file"); done
+  if kubectl --context "$CONTEXT" diff --server-side --field-manager="$FIELD_MANAGER" \
+    "${args[@]}" >/dev/null 2>&1; then
+    for file in "$@"; do echo "    ${file#"$ROOT"/}: unchanged"; done
+    return
+  fi
+  kubectl --context "$CONTEXT" apply --server-side --field-manager="$FIELD_MANAGER" "${args[@]}"
+}
+
+# check_prerequisites: what the scripts that install onto the cluster need.
+# They run after platform/cluster/up.sh, through `make up`, which puts the
+# pinned tools first on PATH and Helm's directories inside the repository.
+check_prerequisites() {
+  local tool
+  for tool in docker kubectl helm helmfile curl shasum; do
+    command -v "$tool" >/dev/null || die "$tool isn't on PATH. Run this through 'make up'."
+  done
+  [ -n "${HELM_PLUGINS:-}" ] || die "HELM_PLUGINS isn't set. Run this through 'make up'."
+  kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 ||
+    die "the cluster doesn't answer on context $CONTEXT. Run 'make up'."
+  echo "    cluster reachable on context $CONTEXT"
 }
 
 # step NAME COMMAND...: run COMMAND as one named, timed step. `summary` then

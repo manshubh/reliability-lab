@@ -149,6 +149,7 @@ pr: lint test ## Run exactly what the pull request check runs
 .PHONY: up down clean
 up: | require-tools require-helm-diff ## Create the cluster, its registry, image caches and gateway (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
 	@platform/cluster/up.sh
+	@platform/observability/up.sh
 	@platform/gateway/up.sh
 
 # No require-tools here: cleanup must work even when the tools are missing,
