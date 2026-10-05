@@ -1,6 +1,7 @@
-# The Helm releases the lab installs. `make up` runs `helmfile apply`, which
-# compares each release with the cluster (through the helm-diff plugin) and
-# upgrades only those that would change, so running it again does nothing.
+# The Helm releases the lab installs. Each area's up.sh applies its own
+# release (`helmfile --selector name=<release> apply`), which compares the
+# release with the cluster (through the helm-diff plugin) and upgrades it
+# only if it would change, so running it again does nothing.
 #
 # Chart versions are pinned here. Each release's values file pins the images.
 helmDefaults:
@@ -9,8 +10,9 @@ helmDefaults:
   # make up creates the namespaces, from the manifests next to each values
   # file, so a typo here fails instead of creating a stray namespace.
   createNamespace: false
-  # Leave out the CRDs that charts ship. make up applies the Gateway API CRDs
-  # itself, and Traefik's own (traefik.io) aren't used.
+  # Leave out the CRDs that charts ship. make up applies the Gateway API and
+  # Prometheus Operator CRDs itself, and Traefik's own (traefik.io) aren't
+  # used.
   skipCRDs: true
   # A chart's notes are written for people installing it by hand; the
   # Traefik chart's tell you to apply other Gateway API CRDs than ours.
@@ -25,3 +27,12 @@ releases:
     version: 41.6.0
     values:
       - gateway/traefik-values.yaml
+
+  # Metrics: the Prometheus Operator, Prometheus, Alertmanager,
+  # kube-state-metrics and node-exporter.
+  - name: kube-prometheus-stack
+    namespace: monitoring
+    chart: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
+    version: 91.9.0
+    values:
+      - observability/kube-prometheus-stack-values.yaml

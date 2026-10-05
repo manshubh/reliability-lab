@@ -1,0 +1,250 @@
+# Values for the kube-prometheus-stack chart (release kube-prometheus-stack
+# in platform/helmfile.yaml).
+#
+# The lab's metrics: the Prometheus Operator, one Prometheus, one
+# Alertmanager, kube-state-metrics and node-exporter. Prometheus records what
+# each experiment does to the system, finely enough for alert windows that
+# are compressed from hours to minutes, and only for as long as a run lasts.
+# Each setting below is a choice made for the lab, and says why; a few
+# restate a default, so the choice is visible here.
+#
+# Resources come from measurements on the lab cluster (the kubelet's working
+# set and CPU use, as Prometheus records them), idle and while the gateway
+# served 250 requests a second, which changed nothing here. Every container
+# has a CPU request and a memory limit, and none has a CPU limit: throttling
+# would delay scrapes and rule evaluations, leaving gaps in exactly the data
+# that experiments are judged on.
+
+# Short names, after each part's role, rather than the chart's
+# kube-prometheus-stack-... prefixes, so pods and Services read at a glance:
+# the Services are lab-prometheus and lab-alertmanager, and the pods
+# prometheus-lab-0 and alertmanager-lab-0 (the operator names a StatefulSet
+# after the kind and name of the resource it runs). The chart warns that
+# cleanPrometheusOperatorObjectNames renames Prometheus's volume, which
+# matters only when upgrading an existing install; the lab installs fresh.
+fullnameOverride: lab
+cleanPrometheusOperatorObjectNames: true
+
+# make up applies the operator's CRDs from the upstream release, before this
+# chart (see platform/observability/up.sh), so the chart's copy is left out.
+crds:
+  enabled: false
+
+# The chart's recording rules stay: the default dashboards read them. Every
+# default alerting rule goes. An experiment's verdict depends on which alerts
+# fire, so a healthy lab must fire none; several defaults fire on any kind
+# cluster (Watchdog fires forever, by design), and the lab's own SLO alerts
+# replace the rest. The groups below hold only alerts; the groups not listed
+# hold only recording rules, and the components that are off further down
+# take their own groups with them (etcd, scheduler, controller manager,
+# kube-proxy, Windows).
+defaultRules:
+  rules:
+    alertmanager: false
+    configReloaders: false
+    etcd: false
+    general: false
+    kubeApiserverSlos: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeStateMetrics: false
+    kubernetesApps: false
+    kubernetesResources: false
+    kubernetesStorage: false
+    kubernetesSystem: false
+    network: false
+    nodeExporterAlerting: false
+    prometheus: false
+    prometheusOperator: false
+    windows: false
+
+# What Prometheus scrapes besides the lab's own monitors. etcd, the scheduler,
+# the controller manager and kube-proxy listen on 127.0.0.1 in a kind node,
+# out of Prometheus's reach, so their scrapes could only fail.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+# The API server's metrics can be scraped, but cost about as much as all the
+# rest: measured without Grafana, they took Prometheus from 19,000 head
+# series to 41,000 and from 3,500 samples a second to 7,800, and brought 33
+# more recording rules. Nothing in the lab reads them yet; turn this on when
+# something does.
+kubeApiServer:
+  enabled: false
+# The kubelet (with cAdvisor, for every container's CPU and memory), CoreDNS,
+# kube-state-metrics and node-exporter stay on.
+kubelet:
+  enabled: true
+  serviceMonitor:
+    # cAdvisor at the same 5 s as everything else, rather than the chart's
+    # 10 s, so an experiment's effect on a container's CPU and memory shows
+    # at the same resolution as its effect on requests.
+    cAdvisorInterval: 5s
+coreDns:
+  enabled: true
+kubeStateMetrics:
+  enabled: true
+nodeExporter:
+  enabled: true
+windowsMonitoring:
+  enabled: false
+
+prometheusOperator:
+  fullnameOverride: prometheus-operator
+  # The operator's admission webhook checks PrometheusRules and
+  # AlertmanagerConfigs as they are applied. It needs a TLS certificate,
+  # which the chart makes with two Jobs on every install and upgrade. The
+  # lab's own rules are to be checked with promtool in the pull request check
+  # instead, before they reach the cluster.
+  admissionWebhooks:
+    enabled: false
+  # The operator's own TLS reuses the webhook's certificate, which no longer
+  # exists. Nothing outside the cluster talks to the operator.
+  tls:
+    enabled: false
+  image:
+    registry: quay.io
+    repository: prometheus-operator/prometheus-operator
+    # The tag, then the digest of its multi-arch index (the sha field), so
+    # the image can't change under the tag. To bump any image in this file:
+    #   docker buildx imagetools inspect <registry>/<repository>:<tag>
+    tag: v0.94.1
+    sha: 7c88d4e7bae63bd8d0f8da986054337c23b4472fa8d3c6817f5bc4b8407a2d6a
+  prometheusConfigReloader:
+    image:
+      registry: quay.io
+      repository: prometheus-operator/prometheus-config-reloader
+      tag: v0.94.1
+      sha: 06b52bd4dbe3ed6dd5905aadaf8b9987d9da4c31d37bb86deaadae68cee2d26b
+    # The sidecar that reloads Prometheus and Alertmanager when their
+    # configuration changes, in both pods. Measured: 20-23 MiB, 1m of CPU.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 64Mi
+  # Measured: 42-48 MiB and up to 5m of CPU (the chart sets GOGC=30).
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+prometheus:
+  prometheusSpec:
+    image:
+      registry: quay.io
+      repository: prometheus/prometheus
+      tag: v3.15.0-distroless
+      sha: b2a413d5a03ea6a76782a508d1c7947440bba3b973931a25676e278431891b01
+    # Every 5 s rather than the usual 30 s or 1 m. The lab's alerts use
+    # windows compressed from hours to minutes, and a burn-rate over a
+    # 1-minute window needs several samples in it.
+    scrapeInterval: 5s
+    evaluationInterval: 5s
+    # Prometheus accepts pushed samples on /api/v1/write, so the load
+    # generator can send its own measurements next to the gateway's.
+    enableRemoteWriteReceiver: true
+    # Pick up monitors and rules from every namespace, whatever their labels.
+    # By default the chart only takes those labelled with its release, but
+    # the lab keeps each monitor next to what it scrapes.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    # Data lives as long as the pod, on an emptyDir: a lab cluster is thrown
+    # away after a run, and evidence leaves it through the run's reports,
+    # not through Prometheus's disk. 12 hours covers a nightly run and a day
+    # on a laptop. Measured: about 4,000 samples a second (20,000 series
+    # every 5 s). At Prometheus's usual 1-2 bytes a sample in its blocks,
+    # 12 hours take some 250 MB; the write-ahead log, which holds the last
+    # 2-3 hours at about 6 bytes a sample (measured), as much again.
+    # retentionSize is the backstop if an experiment multiplies the series:
+    # it counts the write-ahead log too, but can only delete finished
+    # blocks, so it sits well below the emptyDir's sizeLimit, past which the
+    # kubelet evicts the pod.
+    retention: 12h
+    retentionSize: 1GB
+    storageSpec:
+      emptyDir:
+        sizeLimit: 2Gi
+    # Measured: 170-180 MiB with 24,000 head series, and 25-30m of CPU;
+    # 200-250 MiB while the API server's metrics were in (42,000 series).
+    # The limit leaves room for queries over a whole run; Prometheus sets
+    # GOMEMLIMIT from it, so Go collects garbage harder before the limit is
+    # reached.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 384Mi
+      limits:
+        memory: 1Gi
+
+alertmanager:
+  alertmanagerSpec:
+    image:
+      registry: quay.io
+      repository: prometheus/alertmanager
+      tag: v0.34.1
+      sha: e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    # One replica, on an emptyDir (no storage set): like Prometheus, it lives
+    # for one run. Alerts go to the chart's default receiver, `null`, for now.
+    replicas: 1
+    # How long silences and the record of sent notifications are kept: a
+    # day, longer than a run and than the 12 h repeat interval of the
+    # default route, which needs that record to avoid repeating itself.
+    retention: 24h
+    # Measured: 26-27 MiB, 1m of CPU.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+kube-state-metrics:
+  fullnameOverride: kube-state-metrics
+  image:
+    registry: registry.k8s.io
+    repository: kube-state-metrics/kube-state-metrics
+    tag: v2.20.0
+    # This chart takes the whole digest, with its sha256: prefix.
+    sha: sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b
+  # Measured: 28-31 MiB, 1-2m of CPU.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      memory: 128Mi
+
+prometheus-node-exporter:
+  fullnameOverride: node-exporter
+  image:
+    registry: quay.io
+    repository: prometheus/node-exporter
+    # The chart adds -distroless to the tag, as kube-prometheus-stack asks.
+    tag: v1.12.1
+    distroless: true
+    # This chart calls it digest, and takes the sha256: prefix.
+    digest: sha256:8c9bac11973b94b59be88d6e11fee4429aa743c8846cdc75d65b18db33f6a106
+  # Measured: 14-17 MiB, 2-3m of CPU per node.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 24Mi
+    limits:
+      memory: 64Mi
+
+# No Grafana yet: Prometheus's own UI is enough to start with.
+grafana:
+  enabled: false

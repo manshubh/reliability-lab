@@ -43,11 +43,11 @@ apply_gateway() {
   apply_files "$GATEWAY_DIR/gateway.yaml"
 }
 
-# helm-diff tells helmfile whether the release would change, so an unchanged
-# release is left alone: no upgrade, no new revision. The waits below allow
-# for image pulls (PULL_TIMEOUT in common.sh).
+# Only this area's release. helm-diff tells helmfile whether it would change,
+# so an unchanged release is left alone: no upgrade, no new revision. The
+# waits below allow for image pulls (PULL_TIMEOUT in common.sh).
 install_traefik() {
-  helmfile --file "$ROOT/platform/helmfile.yaml" apply
+  helmfile --file "$ROOT/platform/helmfile.yaml" --selector name=traefik apply
   kubectl --context "$CONTEXT" --namespace gateway rollout status deployment/traefik --timeout="$PULL_TIMEOUT"
 }
 

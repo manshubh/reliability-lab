@@ -1,0 +1,7 @@
+# The metrics stack's namespace. make up applies it before installing the
+# chart, as helmfile is told never to create namespaces (see
+# platform/helmfile.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring

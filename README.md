@@ -2,7 +2,7 @@
 
 A small production-like system that breaks itself on purpose, recovers, and publishes what happened.
 
-> **Under construction.** For now, the repository checks, the local cluster and its gateway work, with a stand-in behind the gateway until the real services land. This README grows as each part lands.
+> **Under construction.** For now, the repository checks, the local cluster, its gateway and its metrics work, with a stand-in behind the gateway until the real services land. This README grows as each part lands.
 
 ## What it will do
 
@@ -67,7 +67,7 @@ make pr      # run the same checks as a pull request
 
 `make tools` also installs the Helm plugin helm-diff. Helm and helmfile keep all their state in `.cache/` in the repository, never in your home directory.
 
-To run the local cluster (one control plane and three workers, one per zone, an image registry, and the gateway):
+To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack and the gateway):
 
 ```sh
 make up                                            # create it, or repair it; safe to run again
@@ -78,6 +78,12 @@ make down                                          # delete the lab; the image c
 ```
 
 `make up` sets kubectl's current context to `kind-lab`. If mise isn't activated in your shell, run the pinned kubectl as `mise exec -- kubectl`.
+
+Prometheus's own UI isn't published on a host port. To open it on <http://localhost:9090>, run:
+
+```sh
+kubectl --context kind-lab --namespace monitoring port-forward service/lab-prometheus 9090
+```
 
 The first `make up` on a machine downloads every image the lab runs, which takes a while on a slow link. Four pull-through caches, one per registry (Docker Hub, quay.io, ghcr.io and registry.k8s.io), keep each image they fetch in a Docker volume. `make down` keeps those volumes, so the next `make up` pulls from this machine in seconds; each run prints how much the caches hold. `make clean` deletes the lab and the caches' contents.
 
@@ -90,6 +96,17 @@ Every request enters through one gateway: [Traefik](https://traefik.io), configu
 - **Where requests go.** Port 8080 on your machine reaches a NodePort on the cluster, which forwards each request to one of two Traefik pods, in different zones, so the loss of a node doesn't close the door. Traefik sends it on to the `api` Service in namespace `app`. For now, `api` is a stand-in that answers 200 to everything.
 - **How journeys are routed.** Each user journey has its own HTTPRoute: `browse` (`GET /catalog`), `place-order` (`POST /orders`) and `view-order` (`GET /orders/<id>`). Anything else gets a 404. A `PathPrefix` match covers whole path segments and ignores a trailing slash, so `GET /orders` also matches `view-order` (`/orders/`); that is how the Gateway API defines it.
 - **Where the metrics come from.** Traefik counts and times every request it serves. The route's name is part of the `router` label of `traefik_router_requests_total` and `traefik_router_request_duration_seconds`, so each journey's SLOs are measured at the gateway, and the duration buckets include the SLO thresholds, 250 ms and 500 ms. Traefik gives up on a backend after 15 s and answers 504, so even a hung request is counted.
+
+## Metrics
+
+Prometheus, run by the Prometheus Operator, records what the system does. It comes from the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) chart, in namespace `monitoring`, with the lab's settings in `platform/observability/`.
+
+- **What is scraped.** The kubelet and cAdvisor on every node (each container's CPU and memory), CoreDNS, kube-state-metrics (the state of every Kubernetes object), node-exporter, and the stack itself. Monitors are picked up from every namespace, so each part's monitor can live next to it. etcd, the scheduler, the controller manager and kube-proxy aren't scraped: on kind they listen on 127.0.0.1 inside the node. Nor is the API server, whose metrics alone would cost about as much as all the rest.
+- **Every 5 seconds.** Targets are scraped and rules evaluated every 5 s rather than the usual 30 s or more. The lab's alerts use windows compressed from hours to minutes, which need several samples each.
+- **For one run.** Data lives in the Prometheus pod (an `emptyDir`), for 12 hours or 1 GiB, whichever comes first: a cluster is thrown away after each run, and what a run found leaves it in its report.
+- **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
+- **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs.
+- **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
 
 ## Contributing
 
