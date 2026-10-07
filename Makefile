@@ -165,8 +165,11 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 	@platform/observability/grafana-password.sh
 
 .PHONY: smoke
-smoke: | require-tools ## Check every user journey through the gateway
-	@platform/gateway/smoke.sh
+# The gateway's checks come first: their requests are the fresh traffic that
+# the metrics checks then look for in Prometheus, counted from this time on.
+smoke: | require-tools ## Check every user journey through the gateway, then that the metrics saw them
+	@since=$$(date +%s); platform/gateway/smoke.sh; \
+		LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
 
 images: ## Build the service images and push them to the registry
 budget: ## Record setup time and resource use

@@ -72,7 +72,7 @@ To run the local cluster (one control plane and three workers, one per zone, an 
 ```sh
 make up                                            # create it, or repair it; safe to run again
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
-make smoke                                         # check every user journey through the gateway
+make smoke                                         # check every user journey, through the gateway and in the metrics
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
@@ -109,7 +109,7 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 - **Every 5 seconds.** Targets are scraped and rules evaluated every 5 s rather than the usual 30 s or more. The lab's alerts use windows compressed from hours to minutes, which need several samples each.
 - **For one run.** Data lives in the Prometheus pod (an `emptyDir`), for 12 hours or 1 GiB, whichever comes first: a cluster is thrown away after each run, and what a run found leaves it in its report.
 - **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
-- **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs.
+- **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. `make smoke` checks that no alert fires and no alerting rule is loaded.
 - **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
 
 ## Contributing
