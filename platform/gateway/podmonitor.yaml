@@ -1,0 +1,30 @@
+# Prometheus scrapes the gateway: every Traefik pod on its own, at the global
+# 5 s, because each pod counts only the requests it served (a scrape through
+# a Service would reach one pod at random). A plain PodMonitor rather than
+# chart values, like gateway.yaml, so it reads without knowing the chart.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: traefik
+  namespace: gateway
+spec:
+  # The chart's pod labels, as in traefik-values.yaml.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+      app.kubernetes.io/instance: traefik-gateway
+  podMetricsEndpoints:
+    # Traefik's metrics entrypoint, port 9100 in the pod.
+    - port: metrics
+      # Each journey's series get a `journey` label, its route's name, taken
+      # from the router name (httproute-app-<route>-gw-..., see routes.yaml)
+      # as each sample is scraped, so SLO queries can say journey="browse".
+      # journey depends only on router, so it adds no series; set at scrape
+      # time, it needs no recording rule, so there is no copy of each series
+      # and no evaluation lag. The router label stays as it is. A router that
+      # isn't a journey's (none, for now) gets no journey label.
+      metricRelabelings:
+        - sourceLabels: [router]
+          regex: httproute-app-(.+)-gw-.*
+          targetLabel: journey
+          replacement: $1
