@@ -2,11 +2,11 @@
 # in platform/helmfile.yaml).
 #
 # The lab's metrics: the Prometheus Operator, one Prometheus, one
-# Alertmanager, kube-state-metrics and node-exporter. Prometheus records what
-# each experiment does to the system, finely enough for alert windows that
-# are compressed from hours to minutes, and only for as long as a run lasts.
-# Each setting below is a choice made for the lab, and says why; a few
-# restate a default, so the choice is visible here.
+# Alertmanager, kube-state-metrics, node-exporter and Grafana. Prometheus
+# records what each experiment does to the system, finely enough for alert
+# windows that are compressed from hours to minutes, and only for as long as
+# a run lasts. Each setting below is a choice made for the lab, and says why;
+# a few restate a default, so the choice is visible here.
 #
 # Resources come from measurements on the lab cluster (the kubelet's working
 # set and CPU use, as Prometheus records them), idle and while the gateway
@@ -92,6 +92,12 @@ kubeStateMetrics:
   enabled: true
 nodeExporter:
   enabled: true
+  # Linux nodes only: no dashboards for AIX or macOS nodes.
+  operatingSystems:
+    aix:
+      enabled: false
+    darwin:
+      enabled: false
 windowsMonitoring:
   enabled: false
 
@@ -164,9 +170,9 @@ prometheus:
     # Data lives as long as the pod, on an emptyDir: a lab cluster is thrown
     # away after a run, and evidence leaves it through the run's reports,
     # not through Prometheus's disk. 12 hours covers a nightly run and a day
-    # on a laptop. Measured: about 4,000 samples a second (20,000 series
+    # on a laptop. Measured: about 4,500 samples a second (23,000 series
     # every 5 s). At Prometheus's usual 1-2 bytes a sample in its blocks,
-    # 12 hours take some 250 MB; the write-ahead log, which holds the last
+    # 12 hours take some 300 MB; the write-ahead log, which holds the last
     # 2-3 hours at about 6 bytes a sample (measured), as much again.
     # retentionSize is the backstop if an experiment multiplies the series:
     # it counts the write-ahead log too, but can only delete finished
@@ -245,6 +251,117 @@ prometheus-node-exporter:
     limits:
       memory: 64Mi
 
-# No Grafana yet: Prometheus's own UI is enough to start with.
+# Grafana, on http://localhost:3000 (LAB_GRAFANA_PORT), with the chart's
+# default dashboards. Those for components the lab doesn't scrape (etcd, the
+# scheduler, the controller manager, kube-proxy, the API server, Windows)
+# are left out with them, and so are those for AIX and macOS nodes (see
+# nodeExporter above).
 grafana:
-  enabled: false
+  enabled: true
+  defaultDashboardsEnabled: true
+  fullnameOverride: grafana
+  image:
+    registry: docker.io
+    repository: grafana/grafana
+    tag: 13.2.3-distroless
+    sha: 202e5d5b3f8499e70ccac7991eea6d7da72d2790eb2e0597e7987acf724e7180
+  # make up generates the admin password once per cluster into this Secret
+  # (see platform/observability/up.sh); `make grafana-password` prints it.
+  # The chart could make one, but it keeps it from run to run by looking up
+  # its own Secret in the cluster, which helm-diff doesn't do by default: it
+  # would see a new random password, and so a change, on every make up.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # kind maps host port 3000 to this NodePort on the control plane (see
+  # platform/cluster/kind.yaml). Cluster, not Local: Grafana never runs on
+  # the control plane, so Local would drop every request.
+  service:
+    type: NodePort
+    nodePort: 30300
+    externalTrafficPolicy: Cluster
+  # Dashboards and settings come from this file and from ConfigMaps, so
+  # nothing is lost with the pod: no persistence.
+  persistence:
+    enabled: false
+  # Not used: `helm test` would run a pod from an image that isn't pinned.
+  testFramework:
+    enabled: false
+  # The data sources come from this file (datasources, below). The chart can
+  # also load them from ConfigMaps through a second sidecar, but these two
+  # never change, and a sidecar costs memory.
+  sidecar:
+    datasources:
+      enabled: false
+    # The one sidecar: it loads every ConfigMap labelled grafana_dashboard,
+    # in any namespace, as a dashboard, so the default dashboards and the
+    # lab's own live next to what they show. Measured: 70-80 MiB, 2m of CPU
+    # (30m while loading the dashboards).
+    dashboards:
+      enabled: true
+    image:
+      registry: quay.io
+      repository: kiwigrid/k8s-sidecar
+      tag: 2.11.2
+      sha: 2912be006f62f9ea080194cf6d3afcd90daead8d101d0ba686a137a849f6a4f6
+    resources:
+      requests:
+        cpu: 10m
+        memory: 96Mi
+      limits:
+        memory: 192Mi
+  # The uids are the ones the default dashboards look their data source up by.
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          url: http://lab-prometheus.monitoring:9090
+          access: proxy
+          isDefault: true
+          jsonData:
+            # The scrape interval, so Grafana never asks for steps finer
+            # than the data.
+            timeInterval: 5s
+        - name: Alertmanager
+          type: alertmanager
+          uid: alertmanager
+          url: http://lab-alertmanager.monitoring:9093
+          access: proxy
+          jsonData:
+            implementation: prometheus
+  grafana.ini:
+    # No calls home: the lab must behave the same with or without internet.
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+      feedback_links_enabled: false
+    news:
+      news_feed_enabled: false
+    plugins:
+      # Grafana otherwise downloads a set of plugins from grafana.com at
+      # start, and the keys that check plugin signatures.
+      preinstall_disabled: true
+      public_key_retrieval_disabled: true
+    security:
+      disable_gravatar: true
+    snapshots:
+      external_enabled: false
+    # Only the admin user signs in: no anonymous access, no sign-up.
+    auth.anonymous:
+      enabled: false
+    users:
+      allow_sign_up: false
+  # Measured: 260-310 MiB with the default dashboards loaded and queried,
+  # 15m of CPU on average and up to 50m. The chart sets GOMEMLIMIT to 90% of
+  # the limit.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 320Mi
+    limits:
+      memory: 640Mi

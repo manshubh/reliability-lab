@@ -74,10 +74,13 @@ make up                                            # create it, or repair it; sa
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
 make smoke                                         # check every user journey through the gateway
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
+make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
 ```
 
 `make up` sets kubectl's current context to `kind-lab`. If mise isn't activated in your shell, run the pinned kubectl as `mise exec -- kubectl`.
+
+Grafana's admin password is made with the cluster, so each new cluster has its own.
 
 Prometheus's own UI isn't published on a host port. To open it on <http://localhost:9090>, run:
 
@@ -99,7 +102,7 @@ Every request enters through one gateway: [Traefik](https://traefik.io), configu
 
 ## Metrics
 
-Prometheus, run by the Prometheus Operator, records what the system does. It comes from the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) chart, in namespace `monitoring`, with the lab's settings in `platform/observability/`.
+Prometheus, run by the Prometheus Operator, records what the system does. It comes from the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) chart, in namespace `monitoring`, with the lab's settings in `platform/observability/`. Grafana, from the same chart, shows it on <http://localhost:3000>, with the chart's default dashboards.
 
 - **What is scraped.** The kubelet and cAdvisor on every node (each container's CPU and memory), CoreDNS, kube-state-metrics (the state of every Kubernetes object), node-exporter, and the stack itself. Monitors are picked up from every namespace, so each part's monitor can live next to it. etcd, the scheduler, the controller manager and kube-proxy aren't scraped: on kind they listen on 127.0.0.1 inside the node. Nor is the API server, whose metrics alone would cost about as much as all the rest.
 - **The gateway and the journey label.** Each Traefik pod is scraped on its own, by `platform/gateway/podmonitor.yaml`. As Prometheus scrapes, it adds a `journey` label taken from the router's name, so `sum by (journey) (rate(traefik_router_requests_total[1m]))` gives each journey's request rate. The label depends only on the router, so it adds no series.

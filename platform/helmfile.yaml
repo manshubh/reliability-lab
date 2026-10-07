@@ -29,7 +29,7 @@ releases:
       - gateway/traefik-values.yaml
 
   # Metrics: the Prometheus Operator, Prometheus, Alertmanager,
-  # kube-state-metrics and node-exporter.
+  # kube-state-metrics, node-exporter and Grafana.
   - name: kube-prometheus-stack
     namespace: monitoring
     chart: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack

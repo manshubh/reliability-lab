@@ -52,7 +52,7 @@ on_files = files=$$($(call repo_files,$(2))); \
 help: ## Show this help
 	@awk 'BEGIN { FS = ":.*## " } \
 		/^##@/ { printf "\n%s\n", substr($$0, 5) } \
-		/^[a-z][a-z-]*:.*## / { printf "  %-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+		/^[a-z][a-z-]*:.*## / { printf "  %-17s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@echo
 
 .PHONY: tools
@@ -159,6 +159,10 @@ down: ## Delete the lab, but keep what the image caches stored; safe to run at a
 
 clean: ## Delete the lab and what the image caches stored (the next up downloads every image)
 	@platform/cluster/down.sh --caches
+
+.PHONY: grafana-password
+grafana-password: | require-tools ## Print the password of Grafana's admin user
+	@platform/observability/grafana-password.sh
 
 .PHONY: smoke
 smoke: | require-tools ## Check every user journey through the gateway

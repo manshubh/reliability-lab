@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Bring the lab's metrics stack to the desired state on the running cluster:
 # the Prometheus Operator's CRDs, then the kube-prometheus-stack chart
-# (the operator, Prometheus, Alertmanager, kube-state-metrics and
-# node-exporter) in namespace monitoring. Each step changes only what
-# differs, so it is safe to run again at any time.
+# (the operator, Prometheus, Alertmanager, kube-state-metrics, node-exporter
+# and Grafana) in namespace monitoring. Each step changes only what differs,
+# so it is safe to run again at any time.
 #
 # `make up` runs it after platform/cluster/up.sh and before
 # platform/gateway/up.sh. Each part's monitors (PodMonitor, ServiceMonitor)
@@ -37,26 +37,47 @@ apply_namespace() {
   apply_files "$OBSERVABILITY_DIR/namespace.yaml"
 }
 
+# Grafana's admin password, made once per cluster and kept in a Secret that
+# the chart reads (admin.existingSecret). It is never in a file or on a
+# command line: openssl's output goes to kubectl through a pipe.
+create_grafana_password() {
+  if kubectl --context "$CONTEXT" --namespace monitoring get secret grafana-admin >/dev/null 2>&1; then
+    echo "    secret grafana-admin already exists"
+    return
+  fi
+  command -v openssl >/dev/null || die "openssl isn't installed; it makes Grafana's password."
+  openssl rand -hex 16 | tr -d '\n' | kubectl --context "$CONTEXT" --namespace monitoring create secret generic \
+    grafana-admin --field-manager="$FIELD_MANAGER" --from-literal=admin-user=admin \
+    --from-file=admin-password=/dev/stdin
+}
+
 # Only this area's release. The operator then creates the Prometheus and
 # Alertmanager StatefulSets; each resource reports Available once its pods
 # are ready, which is what the last wait checks.
 install_stack() {
   helmfile --file "$ROOT/platform/helmfile.yaml" --selector name=kube-prometheus-stack apply
   kubectl --context "$CONTEXT" --namespace monitoring rollout status --timeout="$PULL_TIMEOUT" \
-    deployment/prometheus-operator deployment/kube-state-metrics daemonset/node-exporter
+    deployment/prometheus-operator deployment/kube-state-metrics daemonset/node-exporter \
+    deployment/grafana
   kubectl --context "$CONTEXT" --namespace monitoring wait --for=condition=Available \
     --timeout="$PULL_TIMEOUT" prometheus/lab alertmanager/lab
 }
 
+# The host port the cluster was really created with, which LAB_GRAFANA_PORT
+# may have changed.
 show_stack() {
+  local grafana
+  grafana=$(docker port "$CLUSTER-control-plane" 30300/tcp)
   echo
-  echo "Metrics are ready. To open Prometheus's own UI on http://localhost:9090:"
+  echo "Grafana is ready on http://$grafana (user admin; 'make grafana-password' prints the password)."
+  echo "To open Prometheus's own UI on http://localhost:9090:"
   echo "  kubectl --context $CONTEXT --namespace monitoring port-forward service/lab-prometheus 9090"
 }
 
 step "check prerequisites" check_prerequisites
 step "install the Prometheus CRDs" install_operator_crds
 step "apply the namespace" apply_namespace
+step "create Grafana's password" create_grafana_password
 step "install the metrics stack" install_stack
 show_stack
 summary
