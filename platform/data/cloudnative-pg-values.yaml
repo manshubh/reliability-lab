@@ -1,0 +1,53 @@
+# Values for the cloudnative-pg chart (release cloudnative-pg in
+# platform/helmfile.yaml).
+#
+# The CloudNativePG operator runs the lab's Postgres: it creates each
+# database's instances from a Cluster resource, sets up streaming
+# replication between them, and promotes a replica when the primary is lost.
+# The Clusters live next to the services that use them, so the operator
+# watches every namespace, the chart's default. Each setting below is a
+# choice made for the lab, and says why; a few restate a default, so the
+# choice is visible here.
+
+image:
+  repository: ghcr.io/cloudnative-pg/cloudnative-pg
+  # The tag, then the digest of its multi-arch index, so the image can't
+  # change under the tag. The chart uses the whole value twice: for the
+  # operator's pod, and as OPERATOR_IMAGE_NAME, the image from which each
+  # Postgres pod's init container copies the instance manager. To bump:
+  #   docker buildx imagetools inspect ghcr.io/cloudnative-pg/cloudnative-pg:<tag>
+  tag: 1.30.1@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07
+
+# The chart ships its CRDs (postgresql.cnpg.io) as templates, with
+# helm.sh/resource-policy: keep, so they upgrade with the chart and survive
+# an uninstall, which would otherwise delete every database with them.
+# helmfile's skipCRDs only leaves out a crds/ folder, so it doesn't apply.
+crds:
+  create: true
+
+monitoring:
+  # A PodMonitor for the operator itself: its reconcile loops, webhooks and
+  # work queues. The databases' instances get their own, next to their
+  # Clusters.
+  podMonitorEnabled: true
+  # The official CloudNativePG dashboard, as a ConfigMap in this namespace
+  # labelled grafana_dashboard: "1", which is the label and value that
+  # Grafana's dashboard sidecar watches for in every namespace (see
+  # kube-prometheus-stack-values.yaml).
+  grafanaDashboard:
+    create: true
+
+# Measured on the lab cluster (the kubelet's working set and CPU use, as
+# Prometheus records them): 27 MiB right after start, then 55-62 MiB once it
+# had created a two-instance database and taken it through three failovers,
+# with up to 11m of CPU while it did so and 3-4m on average. Its memory
+# grows with what it caches from the cluster (pods, Secrets, ConfigMaps in
+# every namespace). No CPU limit: a throttled operator would be slower to
+# notice a lost primary and promote a replica, which is what the failover
+# experiments time.
+resources:
+  requests:
+    cpu: 10m
+    memory: 96Mi
+  limits:
+    memory: 192Mi

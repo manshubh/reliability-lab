@@ -124,6 +124,26 @@ apply_files() {
   kubectl --context "$CONTEXT" apply --server-side --field-manager="$FIELD_MANAGER" "${args[@]}"
 }
 
+# wait_for_scrape JOB COUNT MONITOR: wait until Prometheus scrapes COUNT
+# targets of JOB successfully. A new PodMonitor takes a while to reach
+# Prometheus: the operator rewrites Prometheus's configuration Secret, and the
+# kubelet refreshes the pod's copy of it on its own schedule, often a minute
+# later. Waiting means a part's metrics are flowing when make up returns.
+# MONITOR names the monitor's file, for the message. The query, through the
+# API server's proxy: count(up{job="JOB"} == 1).
+wait_for_scrape() {
+  local job=$1 count=$2 monitor=$3 query answer tries=0
+  query="count(up%7Bjob%3D%22${job//\//%2F}%22%7D%3D%3D1)"
+  until answer=$(kubectl --context "$CONTEXT" get --raw \
+    "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/query?query=$query" \
+    2>/dev/null) && grep -q "\"value\":\[[^,]*,\"$count\"\]" <<<"$answer"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 90 ] || die "Prometheus doesn't scrape the $count target(s) of job $job after 3 minutes. Check that the monitor in $monitor is applied, and that its labels and port match the pods."
+    sleep 2
+  done
+  echo "    Prometheus scrapes job $job: $count of $count target(s) up"
+}
+
 # check_prerequisites: what the scripts that install onto the cluster need.
 # They run after platform/cluster/up.sh, through `make up`, which puts the
 # pinned tools first on PATH and Helm's directories inside the repository.

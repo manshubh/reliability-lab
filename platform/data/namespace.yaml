@@ -1,0 +1,8 @@
+# The CloudNativePG operator's namespace. make up applies it before
+# installing the chart, as helmfile is told never to create namespaces (see
+# platform/helmfile.yaml). The databases themselves live next to the
+# services that use them, in namespace app.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cnpg-system

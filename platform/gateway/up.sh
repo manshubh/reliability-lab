@@ -5,9 +5,9 @@
 # scrape of Traefik. Each step changes only what differs, so it is safe to
 # run again at any time.
 #
-# `make up` runs it last, after platform/cluster/up.sh and
-# platform/observability/up.sh, with the pinned tools first on PATH and Helm's
-# directories inside the repository.
+# `make up` runs it after platform/cluster/up.sh and
+# platform/observability/up.sh, and before platform/data/up.sh, with the
+# pinned tools first on PATH and Helm's directories inside the repository.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
@@ -82,23 +82,13 @@ wait_for_routes() {
   echo "    every route in namespace app is Accepted, with its references resolved"
 }
 
-# A new PodMonitor takes a while to reach Prometheus: the operator rewrites
-# Prometheus's configuration Secret, and the kubelet refreshes the pod's copy
-# of it on its own schedule, often a minute later. Wait until every Traefik
-# pod is scraped, so the gateway's metrics are flowing when make up returns.
-# The query, through the API server's proxy: count(up{job="gateway/traefik"} == 1).
-wait_for_scrape() {
-  local pods answer tries=0
+# Every Traefik pod, so the gateway's metrics are flowing when make up returns
+# (see wait_for_scrape in common.sh).
+wait_for_traefik_scrape() {
+  local pods
   pods=$(kubectl --context "$CONTEXT" --namespace gateway get pods \
     --selector app.kubernetes.io/name=traefik --output name | wc -l | tr -d ' ')
-  until answer=$(kubectl --context "$CONTEXT" get --raw \
-    "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/query?query=count(up%7Bjob%3D%22gateway%2Ftraefik%22%7D%3D%3D1)" \
-    2>/dev/null) && grep -q "\"value\":\[[^,]*,\"$pods\"\]" <<<"$answer"; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 90 ] || die "Prometheus doesn't scrape the $pods Traefik pods after 3 minutes. Is the PodMonitor in platform/gateway/podmonitor.yaml applied?"
-    sleep 2
-  done
-  echo "    Prometheus scrapes all $pods Traefik pods"
+  wait_for_scrape gateway/traefik "$pods" platform/gateway/podmonitor.yaml
 }
 
 show_gateway() {
@@ -115,6 +105,6 @@ step "install Traefik" install_traefik
 step "wait for the Gateway" wait_for_gateway
 step "apply the routes and the api" apply_routes
 step "wait for the api and the routes" wait_for_routes
-step "wait for Prometheus to scrape it" wait_for_scrape
+step "wait for Prometheus to scrape it" wait_for_traefik_scrape
 show_gateway
 summary

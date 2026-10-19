@@ -14,9 +14,9 @@ helmDefaults:
   # once and never upgrades them. Here that is Traefik's own CRDs
   # (traefik.io), which aren't used, and kube-prometheus-stack's copy of the
   # Prometheus Operator's. It doesn't touch CRDs that a chart ships as
-  # templates, such as prometheus-operator-crds below: they install and
-  # upgrade with their release like any other object. The Gateway API CRDs
-  # come from no chart (see platform/gateway/up.sh).
+  # templates, such as prometheus-operator-crds and cloudnative-pg below:
+  # they install and upgrade with their release like any other object. The
+  # Gateway API CRDs come from no chart (see platform/gateway/up.sh).
   skipCRDs: true
   # A CRD's schema runs to thousands of lines: the diff before a first
   # install would print 4.8 MB for the Prometheus Operator's CRDs alone. The
@@ -59,3 +59,12 @@ releases:
     version: 91.9.0
     values:
       - observability/kube-prometheus-stack-values.yaml
+
+  # The database: the CloudNativePG operator, which runs Postgres from the
+  # Cluster resources in platform/data/. Its CRDs come with it.
+  - name: cloudnative-pg
+    namespace: cnpg-system
+    chart: oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg
+    version: 0.29.1
+    values:
+      - data/cloudnative-pg-values.yaml

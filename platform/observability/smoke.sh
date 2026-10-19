@@ -15,8 +15,10 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../cluster/common.sh"
 
 JOURNEYS="browse place-order view-order"
-# Every job the lab has Prometheus scrape, as Prometheus names them.
-JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana gateway/traefik"
+# Every job the lab has Prometheus scrape, as Prometheus names them: the
+# cluster's and the metrics stack's own, then the gateway's and the database's.
+JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana
+  gateway/traefik cnpg-system/cloudnative-pg"
 SINCE=${LAB_SMOKE_SINCE:-$(($(date +%s) - 300))}
 # Prometheus scrapes every 5 s; a few scrapes' worth of patience.
 DEADLINE_SECONDS=30
