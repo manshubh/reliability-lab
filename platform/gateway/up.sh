@@ -20,11 +20,14 @@ GATEWAY_DIR=$ROOT/platform/gateway
 GATEWAY_API_VERSION=$(pin gateway_api_version)
 GATEWAY_API_SHA256=$(pin gateway_api_sha256)
 
-# CRDs are cluster-wide and outlive any one release, so they are applied here
-# rather than through Helm. As a chart, these would be stored in a Helm
-# release Secret, and the file is larger than a Secret may be (1 MiB).
-# helmfile hooks don't fit either: presync and preapply hooks are skipped when
-# a release is unchanged, and prepare hooks also run on `helmfile diff`. The
+# Applied from the upstream release file, not through Helm. The lab installs
+# a set of CRDs with Helm when their own project ships a chart that has them
+# as templates, so that upgrades reach them (the Prometheus Operator's, for
+# one). The Gateway API project publishes only this YAML, and the one chart
+# that packages it, traefik-crds, bundles an older Gateway API (v1.5.1 in
+# traefik-crds 1.18.0) than the v1.6.1 Traefik is built against. helmfile
+# hooks don't fit either: presync and preapply hooks are skipped when a
+# release is unchanged, and prepare hooks also run on `helmfile diff`. The
 # file includes a ValidatingAdmissionPolicy that stops an older or
 # experimental-channel CRD from replacing these; it is kept.
 install_gateway_api() {

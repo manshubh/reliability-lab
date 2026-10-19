@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Bring the lab's metrics stack to the desired state on the running cluster:
-# the Prometheus Operator's CRDs, then the kube-prometheus-stack chart
-# (the operator, Prometheus, Alertmanager, kube-state-metrics, node-exporter
-# and Grafana) in namespace monitoring. Each step changes only what differs,
-# so it is safe to run again at any time.
+# namespace monitoring, the Prometheus Operator's CRDs, then the
+# kube-prometheus-stack chart (the operator, Prometheus, Alertmanager,
+# kube-state-metrics, node-exporter and Grafana). Each step changes only what
+# differs, so it is safe to run again at any time.
 #
 # `make up` runs it after platform/cluster/up.sh and before
 # platform/gateway/up.sh. Each part's monitors (PodMonitor, ServiceMonitor)
@@ -16,25 +16,22 @@ source "$(dirname "${BASH_SOURCE[0]}")/../cluster/common.sh"
 
 OBSERVABILITY_DIR=$ROOT/platform/observability
 
-# Read the pins first, so a missing one stops the run before it changes
-# anything.
-OPERATOR_VERSION=$(pin prometheus_operator_version)
-OPERATOR_CRDS_SHA256=$(pin prometheus_operator_crds_sha256)
-
-# Applied here rather than by the chart, like the Gateway API CRDs: Helm
-# installs a chart's CRDs once and never upgrades them, and a CRD is
-# cluster-wide and outlives any one release.
-install_operator_crds() {
-  local file=$DOWNLOADS/prometheus-operator-$OPERATOR_VERSION/stripped-down-crds.yaml
-  fetch_pinned "https://github.com/prometheus-operator/prometheus-operator/releases/download/$OPERATOR_VERSION/stripped-down-crds.yaml" \
-    "$file" "$OPERATOR_CRDS_SHA256" prometheus_operator_crds_sha256
-  apply_files "$file"
-  # The file holds only CRDs, so wait for every object in it.
-  kubectl --context "$CONTEXT" wait --for=condition=Established --timeout=60s --filename "$file" >/dev/null
-}
-
+# The CRDs' release lives in this namespace, so it comes first.
 apply_namespace() {
   apply_files "$OBSERVABILITY_DIR/namespace.yaml"
+}
+
+# Their own release, rather than kube-prometheus-stack's crds/ folder, which
+# Helm would install once and never upgrade (see platform/helmfile.yaml).
+# The CRDs carry helm.sh/resource-policy: keep, so uninstalling the release
+# leaves them, and every monitor and rule, in place. The release holds only
+# CRDs, so the wait covers every object in it: the chart's Prometheus,
+# Alertmanager and monitors can only be created once their kinds are served.
+install_operator_crds() {
+  helmfile --file "$ROOT/platform/helmfile.yaml" --selector name=prometheus-operator-crds apply
+  helm --kube-context "$CONTEXT" --namespace monitoring get manifest prometheus-operator-crds |
+    kubectl --context "$CONTEXT" wait --for=condition=Established --timeout=60s --filename - >/dev/null
+  echo "    every CRD in the release is established"
 }
 
 # Grafana's admin password, made once per cluster and kept in a Secret that
@@ -75,8 +72,8 @@ show_stack() {
 }
 
 step "check prerequisites" check_prerequisites
-step "install the Prometheus CRDs" install_operator_crds
 step "apply the namespace" apply_namespace
+step "install the Prometheus CRDs" install_operator_crds
 step "create Grafana's password" create_grafana_password
 step "install the metrics stack" install_stack
 show_stack

@@ -10,10 +10,21 @@ helmDefaults:
   # make up creates the namespaces, from the manifests next to each values
   # file, so a typo here fails instead of creating a stray namespace.
   createNamespace: false
-  # Leave out the CRDs that charts ship. make up applies the Gateway API and
-  # Prometheus Operator CRDs itself, and Traefik's own (traefik.io) aren't
-  # used.
+  # Leave out what charts keep in their crds/ folder: Helm installs those
+  # once and never upgrades them. Here that is Traefik's own CRDs
+  # (traefik.io), which aren't used, and kube-prometheus-stack's copy of the
+  # Prometheus Operator's. It doesn't touch CRDs that a chart ships as
+  # templates, such as prometheus-operator-crds below: they install and
+  # upgrade with their release like any other object. The Gateway API CRDs
+  # come from no chart (see platform/gateway/up.sh).
   skipCRDs: true
+  # A CRD's schema runs to thousands of lines: the diff before a first
+  # install would print 4.8 MB for the Prometheus Operator's CRDs alone. The
+  # diff still compares CRDs, so a release whose CRDs changed is still
+  # upgraded; it only names each CRD that changed, without its content.
+  diffArgs:
+    - --suppress
+    - CustomResourceDefinition
   # A chart's notes are written for people installing it by hand; the
   # Traefik chart's tell you to apply other Gateway API CRDs than ours.
   syncArgs:
@@ -27,6 +38,18 @@ releases:
     version: 41.6.0
     values:
       - gateway/traefik-values.yaml
+
+  # The Prometheus Operator's CRDs, in a release of their own, installed
+  # before kube-prometheus-stack, whose own copy is left out
+  # (crds.enabled: false in its values). Bump it with kube-prometheus-stack,
+  # to the chart version whose appVersion is the operator version that
+  # kube-prometheus-stack runs.
+  - name: prometheus-operator-crds
+    namespace: monitoring
+    chart: oci://ghcr.io/prometheus-community/charts/prometheus-operator-crds
+    version: 32.0.1
+    values:
+      - observability/prometheus-operator-crds-values.yaml
 
   # Metrics: the Prometheus Operator, Prometheus, Alertmanager,
   # kube-state-metrics, node-exporter and Grafana.

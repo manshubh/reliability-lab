@@ -1,0 +1,18 @@
+# Values for the prometheus-operator-crds chart (release
+# prometheus-operator-crds in platform/helmfile.yaml).
+#
+# The Prometheus Operator's CRDs (monitoring.coreos.com): Prometheus,
+# Alertmanager, ServiceMonitor, PodMonitor, PrometheusRule and the rest. The
+# chart ships them as templates rather than in a crds/ folder, so Helm
+# installs and upgrades them like any other object in the release. All ten
+# stay on, as the chart has them by default: the same set that
+# kube-prometheus-stack would install, which its operator expects.
+
+crds:
+  # Deleting a CRD deletes every object of its kind, in every namespace: each
+  # part's ServiceMonitors, PodMonitors and PrometheusRules, and the
+  # Prometheus and Alertmanager themselves. With this annotation, Helm leaves
+  # a CRD in place when the release is uninstalled, or when a new chart
+  # version stops shipping it. The chart sets no annotation of its own.
+  annotations:
+    helm.sh/resource-policy: keep

@@ -25,8 +25,11 @@
 fullnameOverride: lab
 cleanPrometheusOperatorObjectNames: true
 
-# make up applies the operator's CRDs from the upstream release, before this
-# chart (see platform/observability/up.sh), so the chart's copy is left out.
+# The operator's CRDs come from their own release, prometheus-operator-crds,
+# installed before this one (see platform/observability/up.sh), which
+# upgrades them with each new chart version. This chart's copy sits in a
+# crds/ folder, which Helm installs once and never upgrades, so it is left
+# out, and with it the Job the chart can run to apply it on upgrades.
 crds:
   enabled: false
 
