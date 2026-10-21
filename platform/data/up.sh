@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Bring the lab's database to the desired state on the running cluster: the
-# CloudNativePG operator in namespace cnpg-system, and Prometheus's scrape of
-# it. Each step changes only what differs, so it is safe to run again at any
-# time.
+# CloudNativePG operator in namespace cnpg-system, the orders database (a
+# Cluster of two Postgres instances) in namespace app, and Prometheus's
+# scrape of the operator. Each step changes only what differs, so it is safe
+# to run again at any time.
 #
 # `make up` runs it last, after platform/cluster/up.sh,
 # platform/observability/up.sh (the operator's PodMonitor needs the
-# Prometheus CRDs) and platform/gateway/up.sh, with the pinned tools first on
-# PATH and Helm's directories inside the repository.
+# Prometheus CRDs) and platform/gateway/up.sh (which creates namespace app),
+# with the pinned tools first on PATH and Helm's directories inside the
+# repository.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
@@ -57,16 +59,47 @@ wait_for_webhooks() {
   echo "    the operator's webhooks accept a Cluster"
 }
 
-# A new monitor takes a minute or so to reach Prometheus (see
-# wait_for_scrape in common.sh). The chart's PodMonitor scrapes the
-# operator's one pod.
+# The database lives next to the services that will use it, in namespace
+# app, which the gateway's routes create. Without it, the Cluster could only
+# fail to apply, so say why.
+apply_cluster() {
+  kubectl --context "$CONTEXT" get namespace app >/dev/null 2>&1 ||
+    die "namespace app doesn't exist, and orders-db lives there. platform/gateway/up.sh creates it with the routes; run 'make up', which runs that first."
+  apply_files "$DATA_DIR/orders-db.yaml"
+}
+
+# Ready once both instances run and pass their readiness probes. A new
+# cluster runs initdb on the primary, then clones the replica from it; the
+# first run on a machine also pulls the Postgres image, hence PULL_TIMEOUT.
+wait_for_cluster() {
+  kubectl --context "$CONTEXT" --namespace app wait --for=condition=Ready cluster/orders-db \
+    --timeout="$PULL_TIMEOUT"
+}
+
+# Last, so that the wait overlaps the Cluster's start: a new monitor takes a
+# minute or so to reach Prometheus (see wait_for_scrape in common.sh). The
+# chart's PodMonitor scrapes the operator's one pod.
 wait_for_scrapes() {
   wait_for_scrape cnpg-system/cloudnative-pg 1 platform/data/cloudnative-pg-values.yaml
+}
+
+# The primary at this moment: a failover moves it to the other instance.
+show_database() {
+  local primary
+  primary=$(kubectl --context "$CONTEXT" --namespace app get cluster orders-db \
+    --output jsonpath='{.status.currentPrimary}')
+  echo
+  echo "Postgres is ready: orders-db in namespace app, primary $primary. Services connect to"
+  echo "orders-db-rw with the credentials in the Secret orders-db-app. For psql on the primary:"
+  echo "  kubectl --context $CONTEXT --namespace app exec -it $primary -- psql orders"
 }
 
 step "check prerequisites" check_prerequisites
 step "apply the namespace" apply_namespace
 step "install the operator" install_operator
 step "wait for its webhooks" wait_for_webhooks
+step "apply the orders database" apply_cluster
+step "wait for it to be ready" wait_for_cluster
 step "wait for Prometheus to scrape it" wait_for_scrapes
+show_database
 summary

@@ -147,7 +147,7 @@ pr: lint test ## Run exactly what the pull request check runs
 
 # up brings whatever exists to the desired state, so it is safe to run again.
 .PHONY: up down clean
-up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway and the Postgres operator (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
+up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway and Postgres (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
 	@platform/cluster/up.sh
 	@platform/observability/up.sh
 	@platform/gateway/up.sh
@@ -168,8 +168,13 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 .PHONY: smoke
 # The gateway's checks come first: their requests are the fresh traffic that
 # the metrics checks then look for in Prometheus, counted from this time on.
-smoke: | require-tools ## Check every user journey through the gateway, then that the metrics saw them
-	@since=$$(date +%s); platform/gateway/smoke.sh; \
+# The database's come next, so that a broken database is reported as such
+# before the metrics checks find its scrape failing; they take a few seconds.
+# Each part runs only if the one before passed. That takes &&: the make that
+# ships with macOS (3.81) ignores .SHELLFLAGS, so `set -e` is off there, and
+# a failed part would be followed by the next, whose result make would see.
+smoke: | require-tools ## Check every user journey through the gateway, then Postgres, then that the metrics saw them
+	@since=$$(date +%s) && platform/gateway/smoke.sh && platform/data/smoke.sh && \
 		LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
 
 images: ## Build the service images and push them to the registry

@@ -2,7 +2,7 @@
 
 A small production-like system that breaks itself on purpose, recovers, and publishes what happened.
 
-> **Under construction.** For now, the repository checks, the local cluster, its gateway and its metrics work, with a stand-in behind the gateway until the real services land. This README grows as each part lands.
+> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics and its database work, with a stand-in behind the gateway until the real services land. This README grows as each part lands.
 
 ## What it will do
 
@@ -67,12 +67,12 @@ make pr      # run the same checks as a pull request
 
 `make tools` also installs the Helm plugin helm-diff. Helm and helmfile keep all their state in `.cache/` in the repository, never in your home directory.
 
-To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack and the gateway):
+To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the gateway and Postgres):
 
 ```sh
 make up                                            # create it, or repair it; safe to run again
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
-make smoke                                         # check every user journey, through the gateway and in the metrics
+make smoke                                         # check every user journey, the database, and what the metrics saw
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
@@ -111,6 +111,22 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 - **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
 - **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. `make smoke` checks that no alert fires and no alerting rule is loaded.
 - **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
+
+## The database
+
+Postgres runs on [CloudNativePG](https://cloudnative-pg.io), an operator that runs each database from a `Cluster` resource. Its files are in `platform/data/`.
+
+- **What runs where.** The operator runs in namespace `cnpg-system`. The orders database, `orders-db`, runs in namespace `app`, next to the services that will use it: two Postgres 18 instances, a primary and a streaming replica, always in different zones. Each keeps its data on a volume on its own node.
+- **How services reach it.** Through the Service `orders-db-rw`, which always leads to the primary; `orders-db-ro` leads to the replica, and `orders-db-r` to either. The operator generates the credentials and keeps them in the Secret `orders-db-app` in namespace `app`: user `orders`, database `orders`, host `orders-db-rw`, and a password made for this cluster.
+- **When the primary is lost.** The operator promotes the replica and points `orders-db-rw` at it. The lost instance comes back under the same name, on the same node, as the new replica. Replication is asynchronous, so a failover can lose the last writes the replica hadn't received. Measured by deleting the primary's pod, six times: writes through `orders-db-rw` worked again after 2.5 to 3 s, and both instances were ready again after 12 to 14 s.
+- **Planned changes.** A change that restarts the instances, such as a new image, restarts the replica first, then hands it the primary role with a switchover, so writes stop only for the handover: about 6 s, measured.
+- **What `make smoke` checks.** The cluster is healthy, with its instances in two zones; the replica streams from the primary, and a row written on the primary can be read on the replica; and the generated credentials connect through `orders-db-rw` to the primary.
+
+For a psql session on the primary (`make up` prints which instance that is):
+
+```sh
+kubectl --context kind-lab --namespace app exec -it orders-db-1 -- psql orders
+```
 
 ## Contributing
 

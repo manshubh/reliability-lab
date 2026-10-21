@@ -1,0 +1,96 @@
+# The orders database: a CloudNativePG Cluster of two Postgres instances, a
+# primary and a streaming replica, in different zones. The operator (see
+# cloudnative-pg-values.yaml) creates the instances, their volumes and three
+# Services: orders-db-rw always leads to the primary, orders-db-ro to the
+# replica, orders-db-r to either. When the primary is lost, it promotes the
+# replica and points orders-db-rw at it.
+#
+# It lives in namespace app, next to the services that will use it, because
+# a pod can only read a Secret from its own namespace: the operator writes
+# the database's credentials to the Secret orders-db-app (user orders,
+# database orders, host orders-db-rw, and a generated password), which the
+# services will read. platform/gateway/routes.yaml creates the namespace.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: orders-db
+  namespace: app
+spec:
+  # A primary and one replica: enough for a failover to have somewhere to
+  # go, which is what the experiments on the database need.
+  instances: 2
+
+  # CloudNativePG's minimal image: Postgres and its client tools only, no
+  # extensions. The tag names the Postgres version and the image's build,
+  # and a build's tag is never reused; the digest of its multi-arch index
+  # pins the content all the same. To bump:
+  #   docker buildx imagetools inspect ghcr.io/cloudnative-pg/postgresql:<tag>
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-202610120828-minimal-trixie@sha256:c9be7f221a05b18fe65259d9136affbabe3b39ad91c3b68f8f2f990a45f35f38
+
+  # Each instance in its own zone, as a requirement rather than a
+  # preference: an experiment that stops a node or a zone must never take
+  # both instances with it.
+  affinity:
+    topologyKey: topology.kubernetes.io/zone
+    podAntiAffinityType: required
+
+  # Replication stays asynchronous, the default: a write is acknowledged once
+  # the primary has it, so a failover can lose the last writes the replica
+  # hadn't received yet. Synchronous replication would rule that out, but
+  # with a single replica that must confirm every write, writes would stop
+  # whenever the replica does.
+  #
+  # A change that restarts the instances (a new image, new resources, a
+  # parameter that needs a restart) restarts the replica first, then
+  # switches the primary role over to it and restarts the old primary as a
+  # replica. Restarting the primary in place would stop writes until its new
+  # pod passed its first probe, which runs every 10 s. Measured, with new
+  # resources: writes through orders-db-rw stopped for about 6 s, and the
+  # whole update took 37 s.
+  primaryUpdateMethod: switchover
+  # enablePDB is left at its default (true): the PodDisruptionBudget
+  # orders-db-primary stops an eviction, such as a node drain, from taking
+  # the primary down.
+
+  # The default StorageClass, kind's local-path: each volume is a directory
+  # on its node's disk, made once the pod is scheduled, which ties the
+  # instance to that node. Nothing enforces the size (the volume sees the
+  # whole disk), so it states what the database needs: a demo's orders take
+  # a few MB, and the WAL can reach about 1.5 GB under the settings the
+  # operator gives Postgres (max_wal_size 1 GB, plus wal_keep_size 512 MB
+  # kept for the replica). local-path can't expand a volume, so a new size
+  # only takes effect on a new cluster (make down, then make up).
+  storage:
+    size: 2Gi
+
+  postgresql:
+    parameters:
+      # A quarter of the memory limit, Postgres's usual starting point. It is
+      # also Postgres's default; stated, so the choice is visible. Under
+      # pgbench at scale 10 (a 157 MB database, far more than the demo
+      # holds), 98.5% of reads hit the buffers.
+      shared_buffers: 128MB
+
+  # Measured on the lab cluster (the kubelet's working set and CPU use, as
+  # Prometheus records them): idle, 48-49 MiB and 4-8m of CPU per instance.
+  # Under pgbench (8 clients, 3,700 transactions a second), the primary used
+  # up to 760m of CPU and the replica 230m, and memory that isn't page cache
+  # peaked at 190 MiB: 145 MiB of shared memory (the shared buffers) and 42
+  # MiB of the processes' own. The kernel's page cache is charged to the
+  # container too, but is reclaimed before the limit is reached. No CPU
+  # limit: throttling would add latency to queries, which the experiments on
+  # the database measure.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  # A new database, orders, owned by the user orders. The operator generates
+  # the user's password and writes it, with the rest of the connection
+  # details, to the Secret orders-db-app.
+  bootstrap:
+    initdb:
+      database: orders
+      owner: orders

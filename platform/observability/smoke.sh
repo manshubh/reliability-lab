@@ -5,10 +5,11 @@
 # (a healthy lab must fire none), and Grafana answers on its host port with
 # a working Prometheus data source.
 #
-# `make smoke` runs it after platform/gateway/smoke.sh, whose requests are
-# the ones looked for, and passes the time those checks started in
-# LAB_SMOKE_SINCE. Run alone, it looks at the last five minutes. It prints
-# one line per check and exits non-zero if any fails.
+# `make smoke` runs it last, after platform/gateway/smoke.sh, whose requests
+# are the ones looked for, and platform/data/smoke.sh, and passes the time
+# the gateway's checks started in LAB_SMOKE_SINCE. Run alone, it looks at
+# the last five minutes. It prints one line per check and exits non-zero if
+# any fails.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
