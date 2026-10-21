@@ -2,8 +2,8 @@
 # Bring the lab's database to the desired state on the running cluster: the
 # CloudNativePG operator in namespace cnpg-system, the orders database (a
 # Cluster of two Postgres instances) in namespace app, and Prometheus's
-# scrape of the operator. Each step changes only what differs, so it is safe
-# to run again at any time.
+# scrape of both. Each step changes only what differs, so it is safe to run
+# again at any time.
 #
 # `make up` runs it last, after platform/cluster/up.sh,
 # platform/observability/up.sh (the operator's PodMonitor needs the
@@ -59,13 +59,14 @@ wait_for_webhooks() {
   echo "    the operator's webhooks accept a Cluster"
 }
 
-# The database lives next to the services that will use it, in namespace
-# app, which the gateway's routes create. Without it, the Cluster could only
-# fail to apply, so say why.
+# The database, and the PodMonitor that has Prometheus scrape its
+# instances. They live next to the services that will use the database, in
+# namespace app, which the gateway's routes create. Without it, the Cluster
+# could only fail to apply, so say why.
 apply_cluster() {
   kubectl --context "$CONTEXT" get namespace app >/dev/null 2>&1 ||
     die "namespace app doesn't exist, and orders-db lives there. platform/gateway/up.sh creates it with the routes; run 'make up', which runs that first."
-  apply_files "$DATA_DIR/orders-db.yaml"
+  apply_files "$DATA_DIR/orders-db.yaml" "$DATA_DIR/podmonitor.yaml"
 }
 
 # Ready once both instances run and pass their readiness probes. A new
@@ -76,11 +77,16 @@ wait_for_cluster() {
     --timeout="$PULL_TIMEOUT"
 }
 
-# Last, so that the wait overlaps the Cluster's start: a new monitor takes a
-# minute or so to reach Prometheus (see wait_for_scrape in common.sh). The
-# chart's PodMonitor scrapes the operator's one pod.
+# Last, so that these waits overlap the Cluster's start: a new monitor takes
+# a minute or so to reach Prometheus (see wait_for_scrape in common.sh). The
+# chart's PodMonitor scrapes the operator's one pod, and podmonitor.yaml
+# every instance in namespace app.
 wait_for_scrapes() {
+  local instances
   wait_for_scrape cnpg-system/cloudnative-pg 1 platform/data/cloudnative-pg-values.yaml
+  instances=$(kubectl --context "$CONTEXT" --namespace app get pods --selector cnpg.io/podRole=instance \
+    --output name | wc -l | tr -d ' ')
+  wait_for_scrape app/postgres "$instances" platform/data/podmonitor.yaml
 }
 
 # The primary at this moment: a failover moves it to the other instance.
@@ -100,6 +106,6 @@ step "install the operator" install_operator
 step "wait for its webhooks" wait_for_webhooks
 step "apply the orders database" apply_cluster
 step "wait for it to be ready" wait_for_cluster
-step "wait for Prometheus to scrape it" wait_for_scrapes
+step "wait for Prometheus's scrapes" wait_for_scrapes
 show_database
 summary

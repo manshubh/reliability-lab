@@ -1,0 +1,25 @@
+# Prometheus scrapes every Postgres instance: the exporter that
+# CloudNativePG's instance manager runs next to Postgres, on the pod's
+# metrics port (9187), at the global 5 s. Each instance on its own, since
+# each reports its own role, replication lag and activity.
+#
+# One monitor for every CloudNativePG instance in namespace app, whichever
+# Cluster it belongs to, so that a new database is scraped without a new
+# monitor; its series carry the pod's name, which starts with the Cluster's.
+# A plain PodMonitor rather than the Cluster's own
+# spec.monitoring.enablePodMonitor, which is deprecated. Nor is it named
+# after a Cluster: that is the name the operator gives the PodMonitor it
+# generates, and with the setting off, it deletes a PodMonitor of that name
+# which its Cluster owns.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: postgres
+  namespace: app
+spec:
+  # The operator's pod labels: instances, not poolers or one-off jobs.
+  selector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics

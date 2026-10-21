@@ -72,7 +72,8 @@ spec:
       shared_buffers: 128MB
 
   # Measured on the lab cluster (the kubelet's working set and CPU use, as
-  # Prometheus records them): idle, 48-49 MiB and 4-8m of CPU per instance.
+  # Prometheus records them): idle, 48-49 MiB and 4-8m of CPU per instance,
+  # or 65-78 MiB and 8-11m with Prometheus scraping it every 5 s.
   # Under pgbench (8 clients, 3,700 transactions a second), the primary used
   # up to 760m of CPU and the replica 230m, and memory that isn't page cache
   # peaked at 190 MiB: 145 MiB of shared memory (the shared buffers) and 42
@@ -86,6 +87,9 @@ spec:
       memory: 256Mi
     limits:
       memory: 512Mi
+
+  # No spec.monitoring: the instances' exporter runs anyway, on the pods'
+  # metrics port, and podmonitor.yaml has Prometheus scrape it.
 
   # A new database, orders, owned by the user orders. The operator generates
   # the user's password and writes it, with the rest of the connection

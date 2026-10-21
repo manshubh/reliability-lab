@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Check the metrics stack end to end: Prometheus is ready and every target it
 # scrapes is up, each journey's requests from this run reached Prometheus
-# under their journey label, no alert fires and no alerting rule is loaded
-# (a healthy lab must fire none), and Grafana answers on its host port with
-# a working Prometheus data source.
+# under their journey label, both Postgres instances report through their
+# exporter, no alert fires and no alerting rule is loaded (a healthy lab must
+# fire none), and Grafana answers on its host port with a working Prometheus
+# data source and the CloudNativePG dashboard.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh, whose requests
 # are the ones looked for, and platform/data/smoke.sh, and passes the time
@@ -19,7 +20,10 @@ JOURNEYS="browse place-order view-order"
 # Every job the lab has Prometheus scrape, as Prometheus names them: the
 # cluster's and the metrics stack's own, then the gateway's and the database's.
 JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana
-  gateway/traefik cnpg-system/cloudnative-pg"
+  gateway/traefik cnpg-system/cloudnative-pg app/postgres"
+# The Postgres instances: the orders-db Cluster in platform/data/orders-db.yaml.
+DB=orders-db
+DB_INSTANCES=2
 SINCE=${LAB_SMOKE_SINCE:-$(($(date +%s) - 300))}
 # Prometheus scrapes every 5 s; a few scrapes' worth of patience.
 DEADLINE_SECONDS=30
@@ -116,6 +120,22 @@ check_journeys() {
   done
 }
 
+# A scrape can succeed while the exporter fails to reach Postgres: up is 1,
+# and cnpg_collector_up, its own view of the instance, is 0. The pod name
+# starts with the Cluster's name. Counted per pod, so that an instance
+# scraped by two monitors counts once.
+check_postgres() {
+  local value
+  value=$(scalar "count(max by (pod) (cnpg_collector_up{namespace=\"app\",pod=~\"$DB-[0-9]+\"}) == 1)")
+  # scalar() of nothing is NaN.
+  case $value in NaN | "") value=0 ;; esac
+  if [ "${value%.*}" = "$DB_INSTANCES" ]; then
+    pass "$DB: all $DB_INSTANCES instances report cnpg_collector_up 1"
+  else
+    fail "$DB: ${value%.*} instance(s) report cnpg_collector_up 1, $DB_INSTANCES expected"
+  fi
+}
+
 # A firing alert is an ALERTS series with alertstate="firing".
 check_alerts() {
   local series alerts alert rules
@@ -143,7 +163,7 @@ check_alerts() {
 }
 
 check_grafana() {
-  local grafana password health datasource
+  local grafana password health datasource dashboard
   if ! grafana=$(docker port "$CLUSTER-control-plane" 30300/tcp 2>/dev/null); then
     fail "the cluster has no Grafana port"
     return
@@ -167,6 +187,15 @@ check_grafana() {
   else
     fail "Grafana's Prometheus data source isn't healthy: ${datasource:-no response}"
   fi
+  # The dashboard the CloudNativePG chart ships as a ConfigMap, which
+  # Grafana's sidecar loads; it is found by its uid.
+  dashboard=$(printf 'user = "admin:%s"\n' "$password" |
+    curl --silent --max-time 10 --config - "http://$grafana/api/search?type=dash-db&query=CloudNativePG") || dashboard=""
+  if grep -q '"uid": *"cloudnative-pg"' <<<"$dashboard"; then
+    pass "Grafana has the CloudNativePG dashboard"
+  else
+    fail "Grafana has no CloudNativePG dashboard (uid cloudnative-pg): ${dashboard:-no response}"
+  fi
 }
 
 echo "Prometheus"
@@ -177,6 +206,7 @@ else
 fi
 check_targets
 check_journeys
+check_postgres
 check_alerts
 echo "Grafana"
 check_grafana
