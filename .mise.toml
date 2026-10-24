@@ -5,12 +5,16 @@
 
 [tools]
 # Languages
-go = "1.27.1"
+go = "1.27.3"
 python = "3.14.6"
 uv = "0.12.9"
 
 # Linters (the Python ones, ruff, mypy and yamllint, are pinned in tools/uv.lock)
-golangci-lint = "2.13.2"
+# golangci-lint reads the type information the Go compiler writes, and that
+# format can change even in a Go patch release. Go 1.27.2 changed it, and
+# golangci-lint 2.13 then failed to type-check anything. Bump the two
+# together, and check that `make lint-go` still type-checks.
+golangci-lint = "2.15.0"
 shellcheck = "0.11.0"
 actionlint = "1.7.12"
 zizmor = "1.30.0"
