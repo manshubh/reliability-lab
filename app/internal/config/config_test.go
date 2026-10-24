@@ -161,3 +161,19 @@ func checkErr(t *testing.T, err error, want string) {
 		t.Errorf("Err() = %q, want it to contain %q", err, want)
 	}
 }
+
+func TestInvalidIsReportedWithTheRest(t *testing.T) {
+	l := FromLookup(env(map[string]string{"POOL_SIZE": "lots"}))
+	l.Int("POOL_SIZE", 4)
+	l.Invalid("LOG_LEVEL", `"loud" is not a log level`)
+
+	err := l.Err()
+	for _, want := range []string{
+		`POOL_SIZE: "lots" is not an integer`,
+		`LOG_LEVEL: "loud" is not a log level`,
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Err() = %v, want it to contain %q", err, want)
+		}
+	}
+}

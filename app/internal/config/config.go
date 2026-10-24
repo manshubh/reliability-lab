@@ -116,6 +116,13 @@ func (l *Loader) Bool(name string, def bool) bool {
 	return b
 }
 
+// Invalid records that the value of name can't be used, for a reason only the
+// caller can judge (a number out of range, an unknown log level), so that Err
+// reports it together with every other problem.
+func (l *Loader) Invalid(name, reason string) {
+	l.invalid = append(l.invalid, fmt.Errorf("%s: %s", name, reason))
+}
+
 // Err reports every missing required value and every value that failed to
 // parse, or nil when there were none.
 func (l *Loader) Err() error {
