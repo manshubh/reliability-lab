@@ -4,8 +4,12 @@
 # targets and nothing else, so `make pr` on a laptop reproduces the pull
 # request check. Run `make help` for the list.
 
-SHELL := bash
-.SHELLFLAGS := -euo pipefail -c
+# Recipes run in bash and stop at the first failure: -e stops at a failed
+# command, -u at an unset variable, and pipefail at a failed stage of a pipe.
+# The flags are part of SHELL itself, not .SHELLFLAGS: the GNU Make that ships
+# with macOS (3.81) predates .SHELLFLAGS and ignores it without a word, so a
+# recipe there would carry on after a failure, and pass where CI fails.
+SHELL := bash -euo pipefail
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
 MAKEFLAGS += --warn-undefined-variables --no-builtin-rules --no-print-directory
@@ -170,9 +174,7 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 # the metrics checks then look for in Prometheus, counted from this time on.
 # The database's come next, so that a broken database is reported as such
 # before the metrics checks find its scrape failing; they take a few seconds.
-# Each part runs only if the one before passed. That takes &&: the make that
-# ships with macOS (3.81) ignores .SHELLFLAGS, so `set -e` is off there, and
-# a failed part would be followed by the next, whose result make would see.
+# Each part runs only if the one before passed.
 smoke: | require-tools ## Check every user journey through the gateway, then Postgres, then that the metrics saw them
 	@since=$$(date +%s) && platform/gateway/smoke.sh && platform/data/smoke.sh && \
 		LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
