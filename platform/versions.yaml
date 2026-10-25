@@ -34,3 +34,16 @@ helm_diff_version: 3.15.13
 #   shasum -a 256 standard-install.yaml
 gateway_api_version: v1.6.1
 gateway_api_sha256: 24d931f22abd8e40c973264319ead7cfa09d0fb7716b7ab1ee2ff174cb063a73
+
+# JSON schemas that kubeconform checks manifests against (make lint-kubernetes,
+# platform/check-manifests.sh), each repository pinned to a commit so the
+# schemas can't change under a check. Kubernetes' own kinds come from
+# yannh/kubernetes-json-schema, at the cluster's version (the tag of
+# kind_node_image above); the CRDs the lab uses (PodMonitor, the Gateway API's,
+# the CloudNativePG Cluster) from datreeio/CRDs-catalog. Bump the first with
+# the node image, to a commit that has the new version's directory:
+#   https://github.com/yannh/kubernetes-json-schema/commits/master
+# and the second when a CRD the lab uses changes version:
+#   https://github.com/datreeio/CRDs-catalog/commits/main
+kubernetes_schemas_commit: f7d855e49c34b039c9ef2196444910275e31e09e
+crd_schemas_commit: 501527ab9c40c827144c8f45945b25a023e344ce

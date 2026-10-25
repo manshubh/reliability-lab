@@ -1,0 +1,19 @@
+# Prometheus scrapes every service pod on its own, at the global 5 s: each
+# pod counts only the requests it served. Services serve /metrics on the
+# same port as their traffic, `http`. The gateway routes only the journeys'
+# paths, so /metrics is never reachable from outside.
+#
+# jobLabel names each target's job after its service (job="payments-sim"),
+# rather than after this monitor, which every service shares.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: services
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: reliability-lab
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics

@@ -92,8 +92,8 @@ require-helm-diff: | require-tools
 
 ##@ Checks (each linter also runs alone, for example `make lint-go`)
 
-.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig lint-go lint-python
-lint: lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig lint-go lint-python ## Run every linter
+.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes
+lint: lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes ## Run every linter
 
 lint-yaml:
 	@$(call on_files,yamllint,'*.yml' '*.yaml',uv run --project tools --locked yamllint --strict)
@@ -126,6 +126,11 @@ lint-python:
 	$(PY) ruff format --check .
 	$(PY) mypy
 
+# Every Kubernetes manifest, against the schema of its kind. The first run
+# downloads the schemas it needs into .cache/.
+lint-kubernetes:
+	@platform/check-manifests.sh
+
 .PHONY: test test-go test-python test-workflows
 test: test-go test-python test-workflows ## Run every test and repository check
 
@@ -142,7 +147,7 @@ test-workflows:
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig \
-	lint-go lint-python test-go test-python test-workflows: | require-tools
+	lint-go lint-python lint-kubernetes test-go test-python test-workflows: | require-tools
 
 .PHONY: pr
 pr: lint test ## Run exactly what the pull request check runs
@@ -151,11 +156,12 @@ pr: lint test ## Run exactly what the pull request check runs
 
 # up brings whatever exists to the desired state, so it is safe to run again.
 .PHONY: up down clean
-up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway and Postgres (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
+up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway and Postgres, then build and deploy the app (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
 	@platform/cluster/up.sh
 	@platform/observability/up.sh
 	@platform/gateway/up.sh
 	@platform/data/up.sh
+	@app/deploy/up.sh
 
 # No require-tools here: cleanup must work even when the tools are missing,
 # and the script copes with whatever is or isn't installed.
@@ -174,10 +180,12 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 # the metrics checks then look for in Prometheus, counted from this time on.
 # The database's come next, so that a broken database is reported as such
 # before the metrics checks find its scrape failing; they take a few seconds.
+# The app's checks send payments-sim a charge, which the metrics checks then
+# look for under its route pattern.
 # Each part runs only if the one before passed.
-smoke: | require-tools ## Check every user journey through the gateway, then Postgres, then that the metrics saw them
+smoke: | require-tools ## Check every user journey through the gateway, then Postgres and the app, then that the metrics saw them
 	@since=$$(date +%s) && platform/gateway/smoke.sh && platform/data/smoke.sh && \
-		LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
+		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
 
 .PHONY: images
 images: | require-tools ## Build the service images and push them to the lab's registry

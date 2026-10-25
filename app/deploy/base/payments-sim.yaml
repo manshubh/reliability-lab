@@ -1,0 +1,99 @@
+# payments-sim: a stand-in for a third-party payment provider, with the
+# latency and error rate an experiment asks for (LATENCY, ERROR_RATE). One
+# replica: it plays an outside dependency, not part of the system under test.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-sim
+  labels:
+    app.kubernetes.io/name: payments-sim
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-sim
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-sim
+    spec:
+      # The service calls nothing in Kubernetes, so it gets no API token.
+      automountServiceAccountToken: false
+      # The default 30 s, written down because the shutdown depends on it:
+      # SHUTDOWN_DELAY plus SHUTDOWN_TIMEOUT (5 s + 20 s) must fit inside it,
+      # or the kubelet kills the process mid-drain.
+      terminationGracePeriodSeconds: 30
+      # Namespace app enforces the restricted Pod Security level. The image
+      # already runs as distroless's nonroot user; saying so here lets the
+      # kubelet check it before the container starts.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payments-sim
+          image: ko://reliability-lab/app/cmd/payments-sim
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: LATENCY
+              value: 50ms
+            - name: ERROR_RATE
+              value: "0"
+          # Readiness only decides whether the pod gets traffic; it fails at
+          # once when a shutdown starts.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          # Liveness restarts a process that can no longer serve at all.
+          # /livez checks no dependency, so a slow dependency never restarts
+          # the pod.
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Requests equal limits, so the pod is in the Guaranteed QoS class:
+          # its CPU ceiling is fixed, and it is the last to be evicted when a
+          # node runs short of memory.
+          #
+          # Measured at 200 charges/s with the default latency: about 22m CPU
+          # and 13 MiB. 200m is the smallest limit tried under that load with
+          # no throttled period, and even p99.9 stayed at 59 ms. 100m
+          # throttled 0.7% of periods; 50m throttled 25%, and p99 rose to
+          # about 150 ms. Go runs on at least two threads whatever the limit,
+          # so a small quota is spent in bursts.
+          # With 400 charges in flight (LATENCY=2s), memory peaked at 35 MiB.
+          resources:
+            requests:
+              cpu: 200m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments-sim
+  labels:
+    app.kubernetes.io/name: payments-sim
+spec:
+  selector:
+    app.kubernetes.io/name: payments-sim
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

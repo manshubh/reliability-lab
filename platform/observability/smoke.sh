@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Check the metrics stack end to end: Prometheus is ready and every target it
 # scrapes is up, each journey's requests from this run reached Prometheus
-# under their journey label, both Postgres instances report through their
-# exporter, no alert fires and no alerting rule is loaded (a healthy lab must
-# fire none), and Grafana answers on its host port with a working Prometheus
-# data source and the CloudNativePG dashboard.
+# under their journey label, payments-sim counted this run's charge under its
+# route pattern, both Postgres instances report through their exporter, no
+# alert fires and no alerting rule is loaded (a healthy lab must fire none),
+# and Grafana answers on its host port with a working Prometheus data source
+# and the CloudNativePG dashboard.
 #
-# `make smoke` runs it last, after platform/gateway/smoke.sh, whose requests
-# are the ones looked for, and platform/data/smoke.sh, and passes the time
-# the gateway's checks started in LAB_SMOKE_SINCE. Run alone, it looks at
-# the last five minutes. It prints one line per check and exits non-zero if
-# any fails.
+# `make smoke` runs it last, after platform/gateway/smoke.sh and
+# app/deploy/smoke.sh, whose requests are the ones looked for, and
+# platform/data/smoke.sh. It passes the time the gateway's checks started in
+# LAB_SMOKE_SINCE. Run alone, it looks at the last five minutes. It prints
+# one line per check and exits non-zero if any fails.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
@@ -18,9 +19,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../cluster/common.sh"
 
 JOURNEYS="browse place-order view-order"
 # Every job the lab has Prometheus scrape, as Prometheus names them: the
-# cluster's and the metrics stack's own, then the gateway's and the database's.
+# cluster's and the metrics stack's own, then the gateway's, the database's
+# and the services'.
 JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana
-  gateway/traefik cnpg-system/cloudnative-pg app/postgres"
+  gateway/traefik cnpg-system/cloudnative-pg app/postgres payments-sim"
 # The Postgres instances: the orders-db Cluster in platform/data/orders-db.yaml.
 DB=orders-db
 DB_INSTANCES=2
@@ -94,30 +96,47 @@ check_targets() {
   done <<<"$down"
 }
 
-# counted JOURNEY: how many of JOURNEY's requests Prometheus has seen since
-# SINCE, added up across Traefik pods and status codes. A series that only
-# appeared after SINCE counts from zero.
+# counted SERIES: how much the counters matching SERIES grew since SINCE,
+# added up across pods and labels. A series that only appeared after SINCE
+# counts from zero.
 counted() {
-  local series="traefik_router_requests_total{journey=\"$1\"}"
-  scalar "sum($series) - (sum($series @ $SINCE) or vector(0))"
+  scalar "sum($1) - (sum($1 @ $SINCE) or vector(0))"
+}
+
+# seen SERIES: how much SERIES grew since SINCE, waiting for it to grow at
+# all, as the last requests may not have been scraped yet.
+seen() {
+  local value start=$SECONDS
+  value=$(counted "$1")
+  until [ "${value%.*}" -gt 0 ] 2>/dev/null || [ $((SECONDS - start)) -ge "$DEADLINE_SECONDS" ]; do
+    sleep 2
+    value=$(counted "$1")
+  done
+  echo "${value:-nothing}"
 }
 
 check_journeys() {
-  local journey value start
+  local journey value
   for journey in $JOURNEYS; do
-    start=$SECONDS
-    value=$(counted "$journey")
-    # The last requests may not have been scraped yet.
-    until [ "${value%.*}" -gt 0 ] 2>/dev/null || [ $((SECONDS - start)) -ge "$DEADLINE_SECONDS" ]; do
-      sleep 2
-      value=$(counted "$journey")
-    done
+    value=$(seen "traefik_router_requests_total{journey=\"$journey\"}")
     if [ "${value%.*}" -gt 0 ] 2>/dev/null; then
       pass "$journey: Prometheus has ${value%.*} request(s) from this run under journey=\"$journey\""
     else
-      fail "$journey: no request from this run under journey=\"$journey\" after ${DEADLINE_SECONDS}s (got ${value:-nothing})"
+      fail "$journey: no request from this run under journey=\"$journey\" after ${DEADLINE_SECONDS}s (got $value)"
     fi
   done
+}
+
+# The services label their request metrics by route pattern, never by raw
+# path, so app/deploy/smoke.sh's charge is counted under route="/charge".
+check_services() {
+  local value
+  value=$(seen 'http_server_requests_total{job="payments-sim",method="POST",route="/charge",code="200"}')
+  if [ "${value%.*}" -gt 0 ] 2>/dev/null; then
+    pass "payments-sim: Prometheus has ${value%.*} charge(s) from this run under route=\"/charge\""
+  else
+    fail "payments-sim: no charge from this run under route=\"/charge\" after ${DEADLINE_SECONDS}s (got $value)"
+  fi
 }
 
 # A scrape can succeed while the exporter fails to reach Postgres: up is 1,
@@ -206,6 +225,7 @@ else
 fi
 check_targets
 check_journeys
+check_services
 check_postgres
 check_alerts
 echo "Grafana"

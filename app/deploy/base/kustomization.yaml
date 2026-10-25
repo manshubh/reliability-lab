@@ -1,0 +1,25 @@
+# The services' manifests, as `make up` deploys them: rendered with
+# `kubectl kustomize`, then ko builds each ko:// image and writes in its
+# digest (app/deploy/up.sh). Only a base for now: the laptop and CI run the
+# lab the same way, so there is nothing yet for an overlay to change.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Every object goes in namespace app, which the platform creates and owns
+# (platform/cluster/app-namespace.yaml). The Namespace itself isn't here, so
+# deleting the app can't delete the database that shares it.
+namespace: app
+
+# Marks every object, pods included, as part of the lab's app. The
+# PodMonitor selects pods by this label, so a new service is scraped without
+# a new monitor. Selectors are left alone: they can't change once a
+# Deployment exists.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: reliability-lab
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - podmonitor.yaml
+  - payments-sim.yaml

@@ -67,12 +67,12 @@ make pr      # run the same checks as a pull request
 
 `make tools` also installs the Helm plugin helm-diff. Helm and helmfile keep all their state in `.cache/` in the repository, never in your home directory.
 
-To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the gateway and Postgres):
+To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the gateway, Postgres and the app's services):
 
 ```sh
 make up                                            # create it, or repair it; safe to run again
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
-make smoke                                         # check every user journey, the database, and what the metrics saw
+make smoke                                         # check every user journey, the database, the app, and what the metrics saw
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
@@ -127,6 +127,31 @@ For a psql session on the primary (`make up` prints which instance that is):
 
 ```sh
 kubectl --context kind-lab --namespace app exec -it orders-db-1 -- psql orders
+```
+
+## The app
+
+The services are small Go programs in one module, in `app/`. The first is `payments-sim`, a stand-in for a third-party payment provider; `api`, `orders` and `worker` follow.
+
+- **payments-sim.** `POST /charge` with `{"order_id": "o-1", "amount_cents": 1250}` waits `LATENCY` (50 ms), then answers 200 with a `charge_id`, or 503 for the fraction `ERROR_RATE` (0) of charges. Both are environment variables, so an experiment can make the provider slow or failing without code changes. A change made by hand, such as `kubectl --context kind-lab --namespace app set env deployment/payments-sim ERROR_RATE=0.5`, lasts until the next `make up`, which puts the manifests' values back. One replica: it plays an outside dependency, not part of the system under test.
+- **What every service shares** (`app/internal/`).
+  - Settings come from environment variables only, and a bad setting stops the service with every problem listed at once.
+  - Logs are JSON lines that name the service and its version, plus the `trace_id` and `span_id` of the request they belong to. Each request continues the trace of its `traceparent` header, or starts one; no tracing backend is installed yet.
+  - `/metrics` has `http_server_requests_total` and `http_server_request_duration_seconds` by method, route and status code, with the gateway's buckets. The route is the pattern that matched, such as `/charge` or `/orders/{id}`, never the raw path, so the number of series stays fixed. `build_info` names the commit each pod runs.
+- **Probes.** `/livez` answers while the process can serve at all, and checks no dependency: a slow database must never make Kubernetes restart every pod. `/readyz` also runs the service's dependency checks, and only takes the pod out of the Service's endpoints.
+- **Shutdown.** On SIGTERM, readiness fails at once while the server keeps serving for `SHUTDOWN_DELAY` (5 s), as the pod leaves its Service's endpoints and the gateway and kube-proxy catch up. Then it stops accepting connections and lets in-flight requests finish, for up to `SHUTDOWN_TIMEOUT` (20 s). Measured with two replicas behind the gateway at 100 requests/s, deleting one pod per run: with no delay, one run in five lost 15 requests (502 from the gateway); with the 5 s delay, none in four. Through the Service alone, kube-proxy dropped the pod fast enough that no run lost a request either way.
+- **Images.** `make up` and `make images` build them with [ko](https://ko.build): each binary goes on top of distroless `static` (a nonroot user, CA certificates, no shell), for arm64 and amd64, with no Dockerfile. They're pushed to the lab's registry on `localhost:5001` and deployed by digest. Builds are reproducible, so an unchanged tree gives the same digests and a second `make up` changes nothing.
+- **Manifests.** `app/deploy/base` holds them, for Kustomize. `make up` renders them and ko writes in each image's digest; the result is kept in `.cache/app/manifests.yaml`. One PodMonitor scrapes every service, each as a job named after it (`job="payments-sim"`).
+- **Resources and security.** CPU and memory requests equal their limits (Guaranteed QoS), sized from measurements written next to them. The platform creates namespace `app` (`platform/cluster/app-namespace.yaml`) and enforces the restricted Pod Security level there: a pod that could run as root, keeps a Linux capability or has no seccomp profile is refused. The app deploys into the namespace and doesn't own it, so removing the app can't remove the database.
+- **Checked before a cluster exists.** `make lint` checks the rendered app manifests and every manifest under `platform/` with [kubeconform](https://github.com/yannh/kubeconform), strictly, against schemas for the cluster's Kubernetes version, pinned to commits in `platform/versions.yaml`. The first run downloads the schemas it needs into `.cache/`.
+- **What `make smoke` checks.** Every service is fully rolled out, payments-sim is ready and answers a charge, and Prometheus counted that charge under `route="/charge"`.
+
+To try payments-sim from your machine:
+
+```sh
+kubectl --context kind-lab --namespace app port-forward service/payments-sim 8081:8080
+curl -i -X POST localhost:8081/charge -d '{"order_id": "o-1", "amount_cents": 1250}'
+curl -s localhost:8081/metrics | grep '^http_server_requests_total'
 ```
 
 ## Contributing

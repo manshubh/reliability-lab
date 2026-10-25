@@ -42,6 +42,11 @@ helm = "4.3.0"
 # app/.ko.yaml).
 ko = "0.19.1"
 
+# Manifests. kubeconform checks them against the schemas of their kinds, at
+# the cluster's Kubernetes version, without a cluster (see
+# platform/check-manifests.sh).
+kubeconform = "0.8.0"
+
 # Git hooks runner (optional; see README "Contributing")
 prek = "0.5.2"
 
