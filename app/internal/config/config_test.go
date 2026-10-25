@@ -177,3 +177,27 @@ func TestInvalidIsReportedWithTheRest(t *testing.T) {
 		}
 	}
 }
+
+func TestFloat(t *testing.T) {
+	tests := []struct {
+		name    string
+		vars    map[string]string
+		want    float64
+		wantErr string
+	}{
+		{"set", map[string]string{"ERROR_RATE": "0.05"}, 0.05, ""},
+		{"unset uses default", nil, 0.2, ""},
+		{"invalid keeps default and reports", map[string]string{"ERROR_RATE": "half"}, 0.2, `ERROR_RATE: "half" is not a number`},
+		{"NaN is rejected", map[string]string{"ERROR_RATE": "NaN"}, 0.2, `ERROR_RATE: "NaN" is not a number`},
+		{"infinity is rejected", map[string]string{"ERROR_RATE": "+Inf"}, 0.2, `ERROR_RATE: "+Inf" is not a number`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := FromLookup(env(tt.vars))
+			if got := l.Float("ERROR_RATE", 0.2); got != tt.want {
+				t.Errorf("Float() = %v, want %v", got, tt.want)
+			}
+			checkErr(t, l.Err(), tt.wantErr)
+		})
+	}
+}

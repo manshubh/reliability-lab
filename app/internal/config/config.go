@@ -11,6 +11,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -77,6 +78,21 @@ func (l *Loader) Int(name string, def int) int {
 		return def
 	}
 	return n
+}
+
+// Float returns the value of name as a float64 (for example 0.05), or def
+// when it is unset. NaN and infinities are rejected: no setting means them.
+func (l *Loader) Float(name string, def float64) float64 {
+	v, ok := l.raw(name)
+	if !ok {
+		return def
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		l.invalid = append(l.invalid, fmt.Errorf("%s: %q is not a number", name, v))
+		return def
+	}
+	return f
 }
 
 // Duration returns the value of name parsed by time.ParseDuration (for
