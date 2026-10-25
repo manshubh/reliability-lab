@@ -3,6 +3,11 @@
 # the small HTTP server the Kubernetes end-to-end tests use, which answers 200
 # on any path. The real api replaces it under the same Service name and port,
 # so the routes don't change.
+#
+# Namespace app enforces the restricted Pod Security level, so it runs as an
+# unprivileged user, with no capabilities and the runtime's seccomp profile.
+# netexec needs none of what that takes away: it listens on 8080, above the
+# ports reserved for root.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,6 +27,12 @@ spec:
       labels:
         app.kubernetes.io/name: api
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
@@ -33,6 +44,10 @@ spec:
         - name: api
           image: registry.k8s.io/e2e-test-images/agnhost:2.66.1@sha256:6e2eef87d0dc77e070a7549bc5fdfa290c0fefe3359eb33c2ad1eda692fe66a4
           args: ["netexec", "--http-port=8080"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: http
               containerPort: 8080

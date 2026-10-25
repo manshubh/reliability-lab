@@ -5,11 +5,10 @@
 # scrape of both. Each step changes only what differs, so it is safe to run
 # again at any time.
 #
-# `make up` runs it last, after platform/cluster/up.sh,
-# platform/observability/up.sh (the operator's PodMonitor needs the
-# Prometheus CRDs) and platform/gateway/up.sh (which creates namespace app),
-# with the pinned tools first on PATH and Helm's directories inside the
-# repository.
+# `make up` runs it after platform/cluster/up.sh (which creates namespace
+# app), platform/observability/up.sh (the operator's PodMonitor needs the
+# Prometheus CRDs) and platform/gateway/up.sh, with the pinned tools first on
+# PATH and Helm's directories inside the repository.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
@@ -61,11 +60,11 @@ wait_for_webhooks() {
 
 # The database, and the PodMonitor that has Prometheus scrape its
 # instances. They live next to the services that will use the database, in
-# namespace app, which the gateway's routes create. Without it, the Cluster
-# could only fail to apply, so say why.
+# namespace app, which platform/cluster/up.sh creates. Without it, the
+# Cluster could only fail to apply, so say why.
 apply_cluster() {
   kubectl --context "$CONTEXT" get namespace app >/dev/null 2>&1 ||
-    die "namespace app doesn't exist, and orders-db lives there. platform/gateway/up.sh creates it with the routes; run 'make up', which runs that first."
+    die "namespace app doesn't exist, and orders-db lives there. platform/cluster/up.sh creates it; run 'make up', which runs that first."
   apply_files "$DATA_DIR/orders-db.yaml" "$DATA_DIR/podmonitor.yaml"
 }
 

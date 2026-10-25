@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Bring the lab cluster, its local registry and its image caches to the
-# desired state: create what is missing, start what is stopped, and leave
-# alone what already works. Safe to run again at any time.
+# desired state, and create the namespace the app lives in: create what is
+# missing, start what is stopped, and leave alone what already works. Safe to
+# run again at any time.
 #
 # Run it with `make up`, which puts the pinned kind and kubectl first on PATH.
 # Host ports: LAB_GATEWAY_PORT (default 8080) and LAB_GRAFANA_PORT (default
@@ -217,6 +218,12 @@ publish_registry_config() {
   kubectl --context "$CONTEXT" apply -f "$ROOT/platform/cluster/local-registry-hosting.yaml"
 }
 
+# The namespace the services, their database and their routes share. It
+# comes first, so that every later step can install into it.
+apply_app_namespace() {
+  apply_files "$ROOT/platform/cluster/app-namespace.yaml"
+}
+
 # The ports the cluster really has, which differ from the requested ones when
 # it was created earlier with other values.
 show_endpoints() {
@@ -238,5 +245,6 @@ step "start the registry" start_registry
 step "start the image caches" start_caches
 step "point nodes at the registries" point_nodes_at_registries
 step "publish the registry's location" publish_registry_config
+step "apply the app namespace" apply_app_namespace
 show_endpoints
 summary

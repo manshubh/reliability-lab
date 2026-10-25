@@ -1,0 +1,22 @@
+# The namespace the lab's services live in, with their database and the
+# routes to them. The platform creates it, before anything is installed into
+# it: the gateway's routes, orders-db and the app's own manifests all go here,
+# and the app's manifests don't contain the Namespace, so deleting the app
+# can't take the database (or its generated Secret) with it.
+#
+# Pod Security admission enforces the "restricted" level: the API server
+# refuses a pod that may run as root, keeps any Linux capability, allows
+# privilege escalation or has no seccomp profile. The version is pinned, so a
+# Kubernetes upgrade can't change the rules unnoticed; move it with the
+# cluster's version (kind_node_image in platform/versions.yaml). `warn` makes
+# kubectl print the reason when a Deployment's pods would be refused, which
+# otherwise shows only in its ReplicaSet's events.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: v1.36

@@ -62,8 +62,8 @@ wait_for_gateway() {
     gateway/lab --timeout=120s
 }
 
-# One HTTPRoute per journey, their namespace, and the stand-in api they
-# send requests to.
+# One HTTPRoute per journey, and the stand-in api they send requests to. Both
+# go in namespace app, which platform/cluster/up.sh creates.
 apply_routes() {
   apply_files "$GATEWAY_DIR/routes.yaml" "$GATEWAY_DIR/stand-in-api.yaml"
 }
