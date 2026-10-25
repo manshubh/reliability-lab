@@ -179,7 +179,10 @@ smoke: | require-tools ## Check every user journey through the gateway, then Pos
 	@since=$$(date +%s) && platform/gateway/smoke.sh && platform/data/smoke.sh && \
 		LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
 
-images: ## Build the service images and push them to the registry
+.PHONY: images
+images: | require-tools ## Build the service images and push them to the lab's registry
+	@app/images.sh
+
 budget: ## Record setup time and resource use
 
 ##@ Game day
@@ -201,7 +204,7 @@ serve: ## Serve the built site on localhost
 
 # Targets that are planned but not built yet fail loudly, so nothing can
 # quietly depend on them.
-NOT_BUILT_YET := images budget baseline plan gameday report status nightly publish issues history site serve
+NOT_BUILT_YET := budget baseline plan gameday report status nightly publish issues history site serve
 .PHONY: $(NOT_BUILT_YET)
 $(NOT_BUILT_YET):
 	@echo "make $@: not implemented yet" >&2

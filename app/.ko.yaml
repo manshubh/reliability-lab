@@ -1,0 +1,26 @@
+# How ko builds the Go services into images: `make images`, and `make up` as it
+# deploys them. There is no Dockerfile: ko compiles each command under cmd/
+# and adds the binary as one layer on top of the base image.
+#
+# The base is distroless static: CA certificates, time zones and a nonroot
+# user (UID 65532), with no shell and no package manager, about 2 MiB. Our
+# binaries are static (CGO_ENABLED=0), so they need nothing more. The digest
+# pins one build of the nonroot tag. To bump it, pick the newest index digest
+# of gcr.io/distroless/static-debian13:nonroot:
+#   docker buildx imagetools inspect gcr.io/distroless/static-debian13:nonroot
+defaultBaseImage: gcr.io/distroless/static-debian13:nonroot@sha256:d62067879de890a1def9da0e7766b7d20810a5e5555cef8506b752437d7a3e88
+
+# Both architectures the lab runs on: arm64 laptops and runners, and amd64
+# runners. Building both costs about 3 s more on a cold Go cache, and nothing
+# on a warm one.
+defaultPlatforms:
+  - linux/arm64
+  - linux/amd64
+
+# Leave out the symbol table and DWARF debug information. That halves the
+# binary (payments-sim on arm64: 8.6 MB to 4.5 MB compressed), and a panic's
+# stack trace still names every function and line. ko keeps -trimpath, so no
+# path from the build machine ends up in the binary either.
+defaultLdflags:
+  - -s
+  - -w

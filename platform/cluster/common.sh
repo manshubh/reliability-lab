@@ -144,6 +144,14 @@ wait_for_scrape() {
   echo "    Prometheus scrapes job $job: $count of $count target(s) up"
 }
 
+# require_registry: stop, with the fix, when the lab's registry doesn't
+# answer. Every image the lab builds is pushed there, and the nodes pull from
+# it.
+require_registry() {
+  curl --fail --silent --max-time 5 "http://localhost:$REGISTRY_PORT/v2/" >/dev/null ||
+    die "the lab's registry doesn't answer on localhost:$REGISTRY_PORT. Run 'make up', which starts it."
+}
+
 # check_prerequisites: what the scripts that install onto the cluster need.
 # They run after platform/cluster/up.sh, through `make up`, which puts the
 # pinned tools first on PATH and Helm's directories inside the repository.

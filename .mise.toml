@@ -38,6 +38,10 @@ kubectl = "1.36.4"
 helm = "4.3.0"
 "aqua:helmfile/helmfile" = "1.8.0"
 
+# Images. ko builds the Go services into images without a Dockerfile (see
+# app/.ko.yaml).
+ko = "0.19.1"
+
 # Git hooks runner (optional; see README "Contributing")
 prek = "0.5.2"
 
