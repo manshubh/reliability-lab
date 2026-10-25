@@ -113,15 +113,22 @@ FIELD_MANAGER=lab
 # "serverside-applied", changed or not, so diff first: kubectl diff exits 0
 # when nothing would change, 1 when something would, and above 1 when it
 # can't tell (for example, when a namespace in the files doesn't exist yet).
+#
+# --force-conflicts: a change made by hand, such as `kubectl set env` or
+# `kubectl scale`, makes kubectl the owner of that field, and a plain
+# server-side apply then stops with a conflict instead of putting the file's
+# value back. The files are the desired state, so the apply takes the field
+# back. The flip side: a field that a controller should own, such as the
+# replicas of a Deployment that an autoscaler scales, must not be in a file.
 apply_files() {
   local file args=()
   for file in "$@"; do args+=(--filename "$file"); done
-  if kubectl --context "$CONTEXT" diff --server-side --field-manager="$FIELD_MANAGER" \
+  if kubectl --context "$CONTEXT" diff --server-side --force-conflicts --field-manager="$FIELD_MANAGER" \
     "${args[@]}" >/dev/null 2>&1; then
     for file in "$@"; do echo "    ${file#"$ROOT"/}: unchanged"; done
     return
   fi
-  kubectl --context "$CONTEXT" apply --server-side --field-manager="$FIELD_MANAGER" "${args[@]}"
+  kubectl --context "$CONTEXT" apply --server-side --force-conflicts --field-manager="$FIELD_MANAGER" "${args[@]}"
 }
 
 # wait_for_scrape JOB COUNT MONITOR: wait until Prometheus scrapes COUNT
