@@ -67,6 +67,8 @@ make pr      # run the same checks as a pull request
 
 `make tools` also installs the Helm plugin helm-diff. Helm and helmfile keep all their state in `.cache/` in the repository, never in your home directory.
 
+`make pr` needs Docker running too: the Go tests that use Postgres run it in a container (see [The app](#the-app)).
+
 To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the gateway, Postgres and the app's services):
 
 ```sh
@@ -143,6 +145,7 @@ The services are small Go programs in one module, in `app/`. The first is `payme
 - **Images.** `make up` and `make images` build them with [ko](https://ko.build): each binary goes on top of distroless `static` (a nonroot user, CA certificates, no shell), for arm64 and amd64, with no Dockerfile. They're pushed to the lab's registry on `localhost:5001` and deployed by digest. Builds are reproducible, so an unchanged tree gives the same digests and a second `make up` changes nothing.
 - **Manifests.** `app/deploy/base` holds them, for Kustomize. `make up` renders them and ko writes in each image's digest; the result is kept in `.cache/app/manifests.yaml`. One PodMonitor scrapes every service, each as a job named after it (`job="payments-sim"`).
 - **Resources and security.** CPU and memory requests equal their limits (Guaranteed QoS), sized from measurements written next to them. The platform creates namespace `app` (`platform/cluster/app-namespace.yaml`) and enforces the restricted Pod Security level there: a pod that could run as root, keeps a Linux capability or has no seccomp profile is refused. The app deploys into the namespace and doesn't own it, so removing the app can't remove the database.
+- **Tests.** `make test` runs the Go tests with the race detector. Those that need Postgres run it in Docker, through [testcontainers-go](https://golang.testcontainers.org): one container per test package, on the very image the cluster runs (read from `platform/data/orders-db.yaml`), and a database of its own for each test, copied from a template. Without Docker they fail, and say so, rather than skip.
 - **Checked before a cluster exists.** `make lint` checks the rendered app manifests and every manifest under `platform/` with [kubeconform](https://github.com/yannh/kubeconform), strictly, against schemas for the cluster's Kubernetes version, pinned to commits in `platform/versions.yaml`. The first run downloads the schemas it needs into `.cache/`.
 - **What `make smoke` checks.** Every service is fully rolled out, payments-sim is ready and answers a charge, and Prometheus counted that charge under `route="/charge"`.
 
