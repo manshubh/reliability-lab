@@ -1,0 +1,90 @@
+# migrate: applies the database migrations built into its image (from
+# app/internal/schema) and exits. app/deploy/up.sh creates the Job before it
+# applies the services, and creates it again when it changes, as it does
+# with every new migration: a new migration means a new binary, so a new
+# image digest.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels:
+    app.kubernetes.io/name: migrate
+spec:
+  # One more attempt, for a failure that a second try can fix, such as a
+  # failover while the migrations ran. A broken migration fails both, and
+  # make up stops and prints their logs.
+  backoffLimit: 1
+  # A bound on the whole Job, both attempts included: each may wait up to
+  # DATABASE_WAIT (1 minute) for the database, and the retry starts 10 s
+  # after the failure (the Job controller's first backoff).
+  activeDeadlineSeconds: 180
+  # No ttlSecondsAfterFinished: the finished Job and its pods stay, so their
+  # logs can be read until the next change replaces them.
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      # It calls nothing in Kubernetes, so it gets no API token.
+      automountServiceAccountToken: false
+      # Namespace app enforces the restricted Pod Security level. The image
+      # runs as distroless's nonroot user; saying so lets the kubelet check
+      # it before the container starts.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ko://reliability-lab/app/cmd/migrate
+          env:
+            # Written by the operator: postgresql://orders:...@orders-db-rw.app:5432/orders
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db-app
+                  key: uri
+            # The URL names no sslmode, so pgx would use prefer: TLS, but
+            # with any certificate at all. verify-full accepts only a
+            # certificate signed by the database's own CA and made out to
+            # the host in the URL, so nothing in between can pose as the
+            # database.
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/orders-db-ca/ca.crt
+          volumeMounts:
+            - name: orders-db-ca
+              mountPath: /etc/orders-db-ca
+              readOnly: true
+          # Requests equal limits: the Guaranteed QoS class, like the
+          # services. Measured on the cluster's Postgres image, applying all
+          # ten migrations to an empty database: 29 ms of CPU, and a peak of
+          # 17 MiB, the binary's own pages included. At 100m the run takes
+          # 115 ms, against 41 ms with a whole CPU, and a rerun with nothing
+          # to apply 39 ms. In the cluster the Job completes about 3 s after
+          # it is created, nearly all of it spent starting the pod.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        # Only the CA's certificate. The Secret also holds the CA's private
+        # key, which can sign certificates for anything and no client needs.
+        - name: orders-db-ca
+          secret:
+            secretName: orders-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt

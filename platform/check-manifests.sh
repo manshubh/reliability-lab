@@ -39,10 +39,12 @@ platform_manifests() {
 }
 
 # The app's manifests as make up renders them, before ko writes in the image
-# digests (an image reference is just a string to the schema).
+# digests (an image reference is just a string to the schema): the services
+# and the migrate Job.
 kubectl kustomize "$ROOT/app/deploy/base" >"$CACHE/app-deploy-base.yaml"
+kubectl kustomize "$ROOT/app/deploy/migrate" >"$CACHE/app-deploy-migrate.yaml"
 
-files=("$CACHE/app-deploy-base.yaml")
+files=("$CACHE/app-deploy-base.yaml" "$CACHE/app-deploy-migrate.yaml")
 while read -r f; do files+=("$f"); done < <(platform_manifests)
 
 kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" -cache "$CACHE" \

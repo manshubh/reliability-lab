@@ -5,11 +5,12 @@
 # replica, orders-db-r to either. When the primary is lost, it promotes the
 # replica and points orders-db-rw at it.
 #
-# It lives in namespace app, next to the services that will use it, because
+# It lives in namespace app, next to the services that use it, because
 # a pod can only read a Secret from its own namespace: the operator writes
 # the database's credentials to the Secret orders-db-app (user orders,
 # database orders, host orders-db-rw, and a generated password), which the
-# services will read. platform/gateway/routes.yaml creates the namespace.
+# services read. The platform's cluster step creates the namespace
+# (platform/cluster/app-namespace.yaml).
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:

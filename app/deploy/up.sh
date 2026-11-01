@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build the lab's services and bring their deployment to the desired state:
-# ko builds each service's image and pushes it to the lab's registry, the
+# ko builds each image and pushes it to the lab's registry; the Job in
+# app/deploy/migrate brings the database's schema up to date; then the
 # manifests in app/deploy/base are applied with those images by digest, and
 # the script waits until every service has rolled out and Prometheus scrapes
 # it. ko builds reproducibly, so an unchanged tree gives the same digests,
-# the apply changes nothing, and it is safe to run again at any time.
+# nothing is changed or run again, and it is safe to run again at any time.
 #
 # `make up` runs it last, after the platform (the namespace, the metrics
 # stack's PodMonitor CRD and the database are all there by then), with the
@@ -15,6 +16,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../../platform/cluster/common.sh"
 
 BASE=$ROOT/app/deploy/base
+MIGRATE=$ROOT/app/deploy/migrate
 # The rendered manifests, kept (git ignores .cache/) so that you can read
 # exactly what was applied.
 RENDERED=$ROOT/.cache/app
@@ -33,19 +35,113 @@ check_app_prerequisites() {
   echo "    cluster and registry reachable"
 }
 
-# kubectl kustomize renders the base; ko resolve builds the image of every
-# ko://<import path> it finds, pushes it, and writes in its digest, so the
-# nodes pull exactly what was built. With uncommitted changes in the working
+# render KUSTOMIZATION NAME: kubectl kustomize renders KUSTOMIZATION; ko
+# resolve builds the image of every ko://<import path> it finds, pushes it,
+# and writes in its digest, so the nodes pull exactly what was built. The
+# result is $RENDERED/NAME.yaml. With uncommitted changes in the working
 # tree, ko prints "git is in a dirty state" and lists them, once per
 # architecture: it reads git for its build templates, which the lab doesn't
 # use. It is only a notice.
+render() {
+  kubectl kustomize "$1" >"$RENDERED/$2.kustomized.yaml"
+  (cd "$ROOT/app" && KO_DOCKER_REPO=localhost:$REGISTRY_PORT \
+    ko resolve --base-import-paths --filename "$RENDERED/$2.kustomized.yaml") >"$RENDERED/$2.yaml.part"
+  mv "$RENDERED/$2.yaml.part" "$RENDERED/$2.yaml"
+}
+
 build_and_render() {
   mkdir -p "$RENDERED"
-  kubectl kustomize "$BASE" >"$RENDERED/base.yaml"
-  (cd "$ROOT/app" && KO_DOCKER_REPO=localhost:$REGISTRY_PORT \
-    ko resolve --base-import-paths --filename "$RENDERED/base.yaml") >"$RENDERED/manifests.yaml.part"
-  mv "$RENDERED/manifests.yaml.part" "$RENDERED/manifests.yaml"
-  sed -n 's/^ *image: /    /p' "$RENDERED/manifests.yaml"
+  render "$BASE" manifests
+  render "$MIGRATE" migrate
+  sed -n 's/^ *image: /    /p' "$RENDERED/manifests.yaml" "$RENDERED/migrate.yaml"
+}
+
+# How long to wait for the Job to finish. It fails on its own once its
+# activeDeadlineSeconds (180 s) have passed, so this only catches a Job
+# that, somehow, never reports either way.
+MIGRATE_TIMEOUT_SECONDS=300
+
+k() { kubectl --context "$CONTEXT" --namespace app "$@"; }
+
+# job_state: none, complete, failed or running, for the Job in the cluster.
+job_state() {
+  local conditions
+  if ! conditions=$(k get job migrate --ignore-not-found \
+    --output jsonpath='{.metadata.name}:{range .status.conditions[?(@.status=="True")]}{.type} {end}'); then
+    die "couldn't read job/migrate"
+  fi
+  case $conditions in
+    "") echo none ;;
+    *Complete*) echo complete ;;
+    *Failed*) echo failed ;;
+    *) echo running ;;
+  esac
+}
+
+# A Job's pod template can't change once the Job exists, so a Job that
+# differs from the rendered one (kubectl diff says so, or can't tell) is
+# deleted, with its pods, and created again. Running the migrations again
+# is harmless: only what is pending is applied.
+migrate_database() {
+  local file=$RENDERED/migrate.yaml state
+  state=$(job_state)
+  if [ "$state" != none ] && ! kubectl --context "$CONTEXT" diff --server-side --force-conflicts \
+    --field-manager="$FIELD_MANAGER" --filename "$file" >/dev/null 2>&1; then
+    echo "    job/migrate differs from ${file#"$ROOT"/}: replacing it"
+    k delete job migrate --cascade=foreground --wait=true --timeout=2m
+    state=none
+  fi
+  case $state in
+    complete)
+      echo "    ${file#"$ROOT"/}: unchanged (job/migrate already completed)"
+      return
+      ;;
+    failed)
+      echo "    job/migrate failed last time: running it again"
+      k delete job migrate --cascade=foreground --wait=true --timeout=2m
+      apply_files "$file"
+      ;;
+    none) apply_files "$file" ;;
+    running) echo "    job/migrate is already running" ;;
+  esac
+  wait_for_migrations
+}
+
+# Until the Job completes or fails. On failure, print why and the logs of
+# every attempt, and stop: the services are not applied, so the ones
+# running keep running, against the schema they were built for.
+wait_for_migrations() {
+  local start=$SECONDS state
+  until state=$(job_state) && [ "$state" = complete ] || [ "$state" = failed ]; do
+    if [ $((SECONDS - start)) -ge "$MIGRATE_TIMEOUT_SECONDS" ]; then
+      die "job/migrate hasn't finished after ${MIGRATE_TIMEOUT_SECONDS}s. See: kubectl --context $CONTEXT --namespace app describe job migrate"
+    fi
+    sleep 1
+  done
+  if [ "$state" = failed ]; then
+    echo "    job/migrate failed: $(k get job migrate \
+      --output jsonpath='{.status.conditions[?(@.type=="Failed")].message}')" >&2
+    echo "    its pods' logs:" >&2
+    k logs --selector batch.kubernetes.io/job-name=migrate --prefix --tail=-1 >&2 || true
+    die "the migrations failed, so the services were left as they were"
+  fi
+  echo "    job/migrate completed in $((SECONDS - start))s: $(migrate_summary)"
+}
+
+# migrate_summary: what the successful attempt's last log line says, such as
+# "schema at version 10, 10 migration(s) applied".
+migrate_summary() {
+  local pod line version applied
+  pod=$(k get pods --selector batch.kubernetes.io/job-name=migrate --field-selector status.phase=Succeeded \
+    --output name | head -n 1)
+  line=$(k logs "$pod" --tail=1 2>/dev/null) || line=""
+  version=$(sed -n 's/.*"schema_version":\([0-9]*\).*/\1/p' <<<"$line")
+  applied=$(sed -n 's/.*"applied":\([0-9]*\).*/\1/p' <<<"$line")
+  if [ -n "$version" ] && [ -n "$applied" ]; then
+    echo "schema at version $version, $applied migration(s) applied"
+  else
+    echo "${line:-no log}"
+  fi
 }
 
 apply_app() {
@@ -80,6 +176,7 @@ show_app() {
 
 step "check prerequisites" check_app_prerequisites
 step "build the images" build_and_render
+step "migrate the database" migrate_database
 step "apply the app" apply_app
 step "wait for the rollouts" wait_for_rollouts
 step "wait for Prometheus's scrapes" wait_for_scrapes

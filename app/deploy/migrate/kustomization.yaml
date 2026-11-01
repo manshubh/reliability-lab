@@ -1,0 +1,21 @@
+# The migrate Job, which brings the database's schema up to date. It has a
+# kustomization of its own, apart from the base: app/deploy/up.sh runs it to
+# completion before it applies the base, and handles it differently, since a
+# Job's pod template can't change once the Job exists.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Namespace app, like the services, where the database's Secrets are.
+namespace: app
+
+# The same label as the base's objects, so the Job is found with the rest of
+# the app. The services' PodMonitor selects its pod too, but scrapes only a
+# port named http, which the pod doesn't have.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: reliability-lab
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - migrate.yaml
