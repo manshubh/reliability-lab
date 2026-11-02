@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Check the metrics stack end to end: Prometheus is ready and every target it
 # scrapes is up, each journey's requests from this run reached Prometheus
-# under their journey label, payments-sim counted this run's charge under its
-# route pattern, both Postgres instances report through their exporter, no
-# alert fires and no alerting rule is loaded (a healthy lab must fire none),
-# and Grafana answers on its host port with a working Prometheus data source
-# and the CloudNativePG dashboard.
+# under their journey label, payments-sim and orders counted this run's
+# charge and order under their route patterns, both Postgres instances
+# report through their exporter, no alert fires and no alerting rule is
+# loaded (a healthy lab must fire none), and Grafana answers on its host
+# port with a working Prometheus data source and the CloudNativePG
+# dashboard.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh and
 # app/deploy/smoke.sh, whose requests are the ones looked for, and
@@ -22,7 +23,7 @@ JOURNEYS="browse place-order view-order"
 # cluster's and the metrics stack's own, then the gateway's, the database's
 # and the services'.
 JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana
-  gateway/traefik cnpg-system/cloudnative-pg app/postgres payments-sim"
+  gateway/traefik cnpg-system/cloudnative-pg app/postgres payments-sim orders"
 # The Postgres instances: the orders-db Cluster in platform/data/orders-db.yaml.
 DB=orders-db
 DB_INSTANCES=2
@@ -128,7 +129,9 @@ check_journeys() {
 }
 
 # The services label their request metrics by route pattern, never by raw
-# path, so app/deploy/smoke.sh's charge is counted under route="/charge".
+# path, so app/deploy/smoke.sh's charge is counted under route="/charge",
+# and its order under route="/internal/orders", with code 201 for the first
+# POST (the second, a repeat, got 200).
 check_services() {
   local value
   value=$(seen 'http_server_requests_total{job="payments-sim",method="POST",route="/charge",code="200"}')
@@ -136,6 +139,12 @@ check_services() {
     pass "payments-sim: Prometheus has ${value%.*} charge(s) from this run under route=\"/charge\""
   else
     fail "payments-sim: no charge from this run under route=\"/charge\" after ${DEADLINE_SECONDS}s (got $value)"
+  fi
+  value=$(seen 'http_server_requests_total{job="orders",method="POST",route="/internal/orders",code="201"}')
+  if [ "${value%.*}" -gt 0 ] 2>/dev/null; then
+    pass "orders: Prometheus has ${value%.*} order(s) placed in this run under route=\"/internal/orders\""
+  else
+    fail "orders: no order placed in this run under route=\"/internal/orders\" after ${DEADLINE_SECONDS}s (got $value)"
   fi
 }
 

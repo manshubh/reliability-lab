@@ -133,22 +133,24 @@ kubectl --context kind-lab --namespace app exec -it orders-db-1 -- psql orders
 
 ## The app
 
-The services are small Go programs in one module, in `app/`. The first is `payments-sim`, a stand-in for a third-party payment provider; `api`, `orders` and `worker` follow.
+The services are small Go programs in one module, in `app/`. So far there are `payments-sim`, a stand-in for a third-party payment provider, and `orders`; `api` and `worker` follow.
 
 - **payments-sim.** `POST /charge` with `{"order_id": "o-1", "amount_cents": 1250}` waits `LATENCY` (50 ms), then answers 200 with a `charge_id`, or 503 for the fraction `ERROR_RATE` (0) of charges. Both are environment variables, so an experiment can make the provider slow or failing without code changes. A change made by hand, such as `kubectl --context kind-lab --namespace app set env deployment/payments-sim ERROR_RATE=0.5`, lasts until the next `make up`, which puts the manifests' values back. One replica: it plays an outside dependency, not part of the system under test.
+- **orders.** Stores orders; it is internal, for the api to call, and the gateway doesn't route to it. `POST /internal/orders` with an `Idempotency-Key` header and `{"item_id": 42, "quantity": 2}` stores the order, at the item's price, and queues its `process_order` job in the same transaction, then answers 201 with the order. The same request again, with the same key, gets the same order back (200) and queues nothing, so a client can retry safely; the same key with a different request gets 422. `GET /internal/orders/<id>` reads an order back. Each request's database work has `REQUEST_TIMEOUT` (2 s), then gets 503. Two replicas, in different zones; `/readyz` fails while the database doesn't answer, so a pod that can't reach it gets no traffic, and isn't restarted.
 - **The schema.** SQL migrations in `app/internal/schema`, numbered in order and applied with [goose](https://github.com/pressly/goose), build the orders database: the tables of [River](https://riverqueue.com), the job queue, which keeps its jobs in Postgres; the catalog, 1,000 items whose names and prices are computed from their IDs, so every database has the same; and the orders. `make up` runs them as the Kubernetes Job `migrate` (`app/deploy/migrate`) before it applies the services, so a service never meets an older schema than its own. The Job runs again only when it changes, as it does with every new migration, since that means a new image, and it applies only what is pending. If it fails, `make up` stops and prints its logs, and the services keep running as they were. The last run's log: `kubectl --context kind-lab --namespace app logs job/migrate`.
 - **What every service shares** (`app/internal/`).
   - Settings come from environment variables only, and a bad setting stops the service with every problem listed at once.
   - Logs are JSON lines that name the service and its version, plus the `trace_id` and `span_id` of the request they belong to. Each request continues the trace of its `traceparent` header, or starts one; no tracing backend is installed yet.
+  - A service with a database connects through `app/internal/database`: a pool of up to `DB_MAX_CONNS` (8) connections per pod, opened only when needed, so a service whose database is down starts and waits, not ready, instead of crash-looping. Its `db_pool_*` metrics say how many connections are in use, idle or opening, and how often and how long requests waited for one.
   - `/metrics` has `http_server_requests_total` and `http_server_request_duration_seconds` by method, route and status code, with the gateway's buckets. The route is the pattern that matched, such as `/charge` or `/orders/{id}`, never the raw path, so the number of series stays fixed. `build_info` names the commit each pod runs.
 - **Probes.** `/livez` answers while the process can serve at all, and checks no dependency: a slow database must never make Kubernetes restart every pod. `/readyz` also runs the service's dependency checks, and only takes the pod out of the Service's endpoints.
 - **Shutdown.** On SIGTERM, readiness fails at once while the server keeps serving for `SHUTDOWN_DELAY` (5 s), as the pod leaves its Service's endpoints and the gateway and kube-proxy catch up. Then it stops accepting connections and lets in-flight requests finish, for up to `SHUTDOWN_TIMEOUT` (20 s). Measured with two replicas behind the gateway at 100 requests/s, deleting one pod per run: with no delay, one run in five lost 15 requests (502 from the gateway); with the 5 s delay, none in four. Through the Service alone, kube-proxy dropped the pod fast enough that no run lost a request either way.
 - **Images.** `make up` and `make images` build them with [ko](https://ko.build): each binary goes on top of distroless `static` (a nonroot user, CA certificates, no shell), for arm64 and amd64, with no Dockerfile. They're pushed to the lab's registry on `localhost:5001` and deployed by digest. Builds are reproducible, so an unchanged tree gives the same digests and a second `make up` changes nothing.
-- **Manifests.** `app/deploy/base` holds them, for Kustomize. `make up` renders them and ko writes in each image's digest; the result is kept in `.cache/app/manifests.yaml`, and the migrate Job's in `.cache/app/migrate.yaml`. One PodMonitor scrapes every service, each as a job named after it (`job="payments-sim"`).
+- **Manifests.** `app/deploy/base` holds them, for Kustomize. `make up` renders them and ko writes in each image's digest; the result is kept in `.cache/app/manifests.yaml`, and the migrate Job's in `.cache/app/migrate.yaml`. One PodMonitor scrapes every service, each as a job named after it (`job="payments-sim"`, `job="orders"`).
 - **Resources and security.** CPU and memory requests equal their limits (Guaranteed QoS), sized from measurements written next to them. The platform creates namespace `app` (`platform/cluster/app-namespace.yaml`) and enforces the restricted Pod Security level there: a pod that could run as root, keeps a Linux capability or has no seccomp profile is refused. The app deploys into the namespace and doesn't own it, so removing the app can't remove the database.
 - **Tests.** `make test` runs the Go tests with the race detector. Those that need Postgres run it in Docker, through [testcontainers-go](https://golang.testcontainers.org): one container per test package, on the very image the cluster runs (read from `platform/data/orders-db.yaml`), and a database of its own for each test, copied from a template. Without Docker they fail, and say so, rather than skip.
 - **Checked before a cluster exists.** `make lint` checks the rendered app manifests and every manifest under `platform/` with [kubeconform](https://github.com/yannh/kubeconform), strictly, against schemas for the cluster's Kubernetes version, pinned to commits in `platform/versions.yaml`. The first run downloads the schemas it needs into `.cache/`.
-- **What `make smoke` checks.** Every service is fully rolled out, payments-sim is ready and answers a charge, and Prometheus counted that charge under `route="/charge"`.
+- **What `make smoke` checks.** Every service is fully rolled out and the migrate Job completed. payments-sim is ready and answers a charge. orders is ready, places an order, gives the same order back for the same request again, and reads it back, and the order's job is in River's table. Prometheus counted the charge under `route="/charge"` and the order under `route="/internal/orders"`.
 
 To try payments-sim from your machine:
 
@@ -156,6 +158,15 @@ To try payments-sim from your machine:
 kubectl --context kind-lab --namespace app port-forward service/payments-sim 8081:8080
 curl -i -X POST localhost:8081/charge -d '{"order_id": "o-1", "amount_cents": 1250}'
 curl -s localhost:8081/metrics | grep '^http_server_requests_total'
+```
+
+And orders:
+
+```sh
+kubectl --context kind-lab --namespace app port-forward service/orders 8082:8080
+curl -i -X POST localhost:8082/internal/orders -H 'Idempotency-Key: try-1' -d '{"item_id": 42, "quantity": 2}'
+curl -i -X POST localhost:8082/internal/orders -H 'Idempotency-Key: try-1' -d '{"item_id": 42, "quantity": 2}'  # 200: the same order
+curl -s localhost:8082/metrics | grep '^db_pool_'
 ```
 
 ## Contributing

@@ -132,15 +132,20 @@ apply_files() {
 }
 
 # wait_for_scrape JOB COUNT MONITOR: wait until Prometheus scrapes COUNT
-# targets of JOB successfully. A new PodMonitor takes a while to reach
-# Prometheus: the operator rewrites Prometheus's configuration Secret, and the
-# kubelet refreshes the pod's copy of it on its own schedule, often a minute
-# later. Waiting means a part's metrics are flowing when make up returns.
-# MONITOR names the monitor's file, for the message. The query, through the
-# API server's proxy: count(up{job="JOB"} == 1).
+# targets of JOB, and all of them successfully. A new PodMonitor takes a
+# while to reach Prometheus: the operator rewrites Prometheus's configuration
+# Secret, and the kubelet refreshes the pod's copy of it on its own schedule,
+# often a minute later. After a rollout, the old pods' targets also linger
+# for a few scrapes, failing once their server has stopped, until Prometheus
+# drops them. Waiting means a part's metrics are flowing, and nothing else
+# is failing, when make up returns. MONITOR names the monitor's file, for the
+# message. The query, through the API server's proxy, gives the number of
+# targets only while every one of them is up:
+# count(up{job="JOB"}) == count(up{job="JOB"} == 1).
 wait_for_scrape() {
-  local job=$1 count=$2 monitor=$3 query answer tries=0
-  query="count(up%7Bjob%3D%22${job//\//%2F}%22%7D%3D%3D1)"
+  local job=$1 count=$2 monitor=$3 query answer tries=0 up
+  up="up%7Bjob%3D%22${job//\//%2F}%22%7D"
+  query="count($up)%3D%3Dcount($up%3D%3D1)"
   until answer=$(kubectl --context "$CONTEXT" get --raw \
     "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/query?query=$query" \
     2>/dev/null) && grep -q "\"value\":\[[^,]*,\"$count\"\]" <<<"$answer"; do

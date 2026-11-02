@@ -172,6 +172,9 @@ show_app() {
   echo "The app is deployed in namespace app. To call payments-sim from your machine:"
   echo "  kubectl --context $CONTEXT --namespace app port-forward service/payments-sim 8081:8080"
   echo "  curl -i -X POST localhost:8081/charge -d '{\"order_id\": \"o-1\", \"amount_cents\": 1250}'"
+  echo "And to place an order:"
+  echo "  kubectl --context $CONTEXT --namespace app port-forward service/orders 8082:8080"
+  echo "  curl -i -X POST localhost:8082/internal/orders -H 'Idempotency-Key: try-1' -d '{\"item_id\": 42, \"quantity\": 2}'"
 }
 
 step "check prerequisites" check_app_prerequisites

@@ -23,3 +23,4 @@ labels:
 resources:
   - podmonitor.yaml
   - payments-sim.yaml
+  - orders.yaml

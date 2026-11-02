@@ -1,0 +1,143 @@
+# orders: stores orders, and queues the job that processes each, in the
+# orders database. Internal: the api service calls it; the gateway doesn't
+# route to it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  labels:
+    app.kubernetes.io/name: orders
+spec:
+  # Two replicas, in different zones, so that losing a node or a zone
+  # leaves one serving, as for the gateway.
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orders
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: orders
+      # The service calls nothing in Kubernetes, so it gets no API token.
+      automountServiceAccountToken: false
+      # The default 30 s, written down because the shutdown depends on it:
+      # SHUTDOWN_DELAY plus SHUTDOWN_TIMEOUT (5 s + 20 s) must fit inside it,
+      # or the kubelet kills the process mid-drain.
+      terminationGracePeriodSeconds: 30
+      # Namespace app enforces the restricted Pod Security level. The image
+      # already runs as distroless's nonroot user; saying so here lets the
+      # kubelet check it before the container starts.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orders
+          image: ko://reliability-lab/app/cmd/orders
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Written by the operator: postgresql://orders:...@orders-db-rw.app:5432/orders
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db-app
+                  key: uri
+            # TLS that checks the database's certificate, as in the migrate
+            # Job (app/deploy/migrate/migrate.yaml).
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: /etc/orders-db-ca/ca.crt
+          volumeMounts:
+            - name: orders-db-ca
+              mountPath: /etc/orders-db-ca
+              readOnly: true
+          # Readiness pings the database, so a pod that can't reach it gets
+          # no traffic; it also fails at once when a shutdown starts.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          # Liveness restarts a process that can no longer serve at all.
+          # /livez checks no dependency, so a database outage never
+          # restarts the pods.
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Requests equal limits, so the pod is in the Guaranteed QoS class:
+          # its CPU ceiling is fixed, and it is the last to be evicted when a
+          # node runs short of memory.
+          #
+          # Measured with both replicas behind the Service, each order a new
+          # one, 3 minutes per run. At 50 orders/s, each pod used 15-22m of
+          # CPU and up to 18 MiB, whatever the limit; at 100/s, 16-23m, about
+          # the same. Idle, 0.5m. 100m is the smallest limit tried that
+          # throttled almost no period: 0.07-0.13% of them at 50/s and 0.06%
+          # at most at 100/s, with p99 at 6.5 ms and 5.5 ms, as with 200m or
+          # 500m. 50m throttled 2-3% of periods, and p99 rose to 54 ms and
+          # p99.9 to 400 ms; even with requests piling up there, memory
+          # stayed under 18 MiB.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        # Only the CA's certificate, never its private key.
+        - name: orders-db-ca
+          secret:
+            secretName: orders-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+# An eviction, such as a node drain, takes at most one pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orders
+  labels:
+    app.kubernetes.io/name: orders
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  labels:
+    app.kubernetes.io/name: orders
+spec:
+  selector:
+    app.kubernetes.io/name: orders
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
