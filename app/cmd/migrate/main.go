@@ -31,6 +31,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"reliability-lab/app/internal/config"
+	"reliability-lab/app/internal/database"
 	"reliability-lab/app/internal/schema"
 	"reliability-lab/app/internal/telemetry"
 )
@@ -125,22 +126,12 @@ func parseURL(env *config.Loader, url string) *pgx.ConnConfig {
 	if url == "" {
 		return nil
 	}
-	c, err := pgx.ParseConfig(url)
+	c, err := database.ParseURL(url)
 	if err != nil {
-		env.Invalid("DATABASE_URL", parseProblem(err))
+		env.Invalid("DATABASE_URL", err.Error())
 		return nil
 	}
-	return c
-}
-
-// parseProblem is pgx's reason for rejecting a connection string, without
-// the string itself, which pgx quotes in its message: the string holds the
-// password, and pgx hides it only on a best-effort basis.
-func parseProblem(err error) string {
-	if _, reason, ok := strings.Cut(err.Error(), "`: "); ok {
-		return reason
-	}
-	return "isn't a connection string pgx can parse"
+	return c.ConnConfig
 }
 
 // waitForDatabase pings db until it answers, for up to wait. The Job may
