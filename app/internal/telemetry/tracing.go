@@ -45,3 +45,11 @@ func SetupTracing(service, version string) func(context.Context) error {
 func TraceRequests(next http.Handler) http.Handler {
 	return otelhttp.NewHandler(next, "http.server")
 }
+
+// TraceCalls starts a client span for each call that next sends, as a child
+// of the span in the request's context, and puts its trace context in the
+// call's traceparent header, so the service called continues the same trace
+// and its log lines carry the same trace ID.
+func TraceCalls(next http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(next)
+}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -42,5 +44,32 @@ func TestTracingStartsATraceWhenNoneArrives(t *testing.T) {
 
 	if sc := traceIDSeen(t, ""); !sc.IsValid() {
 		t.Errorf("span context = %v, want a new valid trace", sc)
+	}
+}
+
+// A call made with a span in its context carries that span's trace in its
+// traceparent header, so the service called continues the trace.
+func TestTraceCallsSendsTheTrace(t *testing.T) {
+	shutdown := SetupTracing("svc", "v1")
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("traceparent")
+	}))
+	defer server.Close()
+	ctx, span := otel.Tracer("test").Start(context.Background(), "job")
+	defer span.End()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&http.Client{Transport: TraceCalls(http.DefaultTransport)}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if want := span.SpanContext().TraceID().String(); !strings.Contains(got, want) {
+		t.Errorf("traceparent = %q, want it to carry trace %s", got, want)
 	}
 }

@@ -75,6 +75,28 @@ func TestDatabasesBelongToAnOrdinaryRole(t *testing.T) {
 	}
 }
 
+// The exporter's role is there, as in the cluster: a member of pg_monitor,
+// no superuser, and able to read no table it wasn't granted.
+func TestTheExportersRoleIsThere(t *testing.T) {
+	t.Parallel()
+	url, err := pg.AsExporter(pg.NewDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := connect(t, url)
+	var user string
+	var super, monitor, notes bool
+	if err := conn.QueryRow(context.Background(), `SELECT current_user, rolsuper, pg_has_role('pg_monitor', 'MEMBER'),
+			has_table_privilege('notes', 'SELECT')
+		FROM pg_roles WHERE rolname = current_user`).Scan(&user, &super, &monitor, &notes); err != nil {
+		t.Fatal(err)
+	}
+	if user != exporter || super || !monitor || notes {
+		t.Errorf("connected as %s (superuser %v, pg_monitor %v, reads notes %v), want %s, a pg_monitor member reading no table",
+			user, super, monitor, notes, exporter)
+	}
+}
+
 // The server's version must be the one the image's tag names, such as 18.6
 // in ghcr.io/cloudnative-pg/postgresql:18.6-202610120828-minimal-trixie@sha256:...
 func TestServerRunsTheClusterImage(t *testing.T) {

@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -53,6 +54,14 @@ var imageLine = regexp.MustCompile(`^\s*imageName:\s*(\S+)\s*$`)
 // owner is the role that owns every test database: not a superuser, like the
 // orders role the operator creates in the cluster.
 const owner = "app"
+
+// exporter is the role CloudNativePG's metrics exporter runs its queries as,
+// created by the operator in every cluster: a member of pg_monitor. It
+// exists here too, so that a migration granting it access runs as it does in
+// the cluster, and tests can run the exporter's queries as it. In the
+// cluster it has no password, since it logs in over the pod's local socket;
+// here it has the tests' password, to log in like the owner.
+const exporter = "cnpg_metrics_exporter"
 
 const templateName = "pgtest_template"
 
@@ -130,25 +139,19 @@ func Start(ctx context.Context, prepare PrepareFunc) (_ *Server, err error) {
 	// The host port is chosen here and kept, rather than left to Docker:
 	// Docker picks a new one each time a container starts, and a test that
 	// stops the database and starts it again must find it where it was.
-	if s.port, err = freePort(ctx); err != nil {
-		return nil, err
+	// Between choosing a free port and Docker binding it, another container
+	// can take it, since test packages start theirs in parallel, so a start
+	// that finds its port taken is tried again with another.
+	for attempt := 1; ; attempt++ {
+		if s.port, err = freePort(ctx); err != nil {
+			return nil, err
+		}
+		s.container, err = s.run(ctx, image)
+		if err == nil || attempt == portAttempts || !strings.Contains(err.Error(), "address already in use") {
+			break
+		}
+		_ = testcontainers.TerminateContainer(s.container)
 	}
-	s.container, err = testcontainers.Run(ctx, image,
-		testcontainers.WithCmd("bash", "-c", script),
-		testcontainers.WithEnv(map[string]string{"PGTEST_PASSWORD": s.password}),
-		testcontainers.WithExposedPorts("5432/tcp"),
-		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
-			hc.PortBindings = network.PortMap{
-				network.MustParsePort("5432/tcp"): {{HostPort: s.port}},
-			}
-		}),
-		// SIGINT is Postgres's fast shutdown: it ends every session and
-		// stops at once. Docker's default, SIGTERM, would wait for the
-		// clients to disconnect, which a test's pool never does.
-		testcontainers.WithConfigModifier(func(c *container.Config) { c.StopSignal = "SIGINT" }),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").WithStartupTimeout(readyTimeout)),
-	)
 	defer func() {
 		if err != nil {
 			_ = testcontainers.TerminateContainer(s.container)
@@ -173,12 +176,38 @@ func Start(ctx context.Context, prepare PrepareFunc) (_ *Server, err error) {
 	if _, err = s.admin.Exec(ctx, fmt.Sprintf("CREATE ROLE %s LOGIN PASSWORD '%s'", owner, s.password)); err != nil {
 		return nil, fmt.Errorf("create role %s: %w", owner, err)
 	}
+	if _, err = s.admin.Exec(ctx, fmt.Sprintf("CREATE ROLE %s LOGIN PASSWORD '%s' IN ROLE pg_monitor", exporter, s.password)); err != nil {
+		return nil, fmt.Errorf("create role %s: %w", exporter, err)
+	}
 	if prepare != nil {
 		if err = s.prepareTemplate(ctx, prepare); err != nil {
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// How many ports Start tries before it gives up.
+const portAttempts = 3
+
+// run starts the container, publishing Postgres on s.port.
+func (s *Server) run(ctx context.Context, image string) (*testcontainers.DockerContainer, error) {
+	return testcontainers.Run(ctx, image,
+		testcontainers.WithCmd("bash", "-c", script),
+		testcontainers.WithEnv(map[string]string{"PGTEST_PASSWORD": s.password}),
+		testcontainers.WithExposedPorts("5432/tcp"),
+		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
+			hc.PortBindings = network.PortMap{
+				network.MustParsePort("5432/tcp"): {{HostPort: s.port}},
+			}
+		}),
+		// SIGINT is Postgres's fast shutdown: it ends every session and
+		// stops at once. Docker's default, SIGTERM, would wait for the
+		// clients to disconnect, which a test's pool never does.
+		testcontainers.WithConfigModifier(func(c *container.Config) { c.StopSignal = "SIGINT" }),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").WithStartupTimeout(readyTimeout)),
+	)
 }
 
 func (s *Server) prepareTemplate(ctx context.Context, prepare PrepareFunc) error {
@@ -214,6 +243,18 @@ func (s *Server) NewDatabase(t testing.TB) string {
 		}
 	})
 	return s.url(owner, name)
+}
+
+// AsExporter returns the URL of the database at databaseURL (from
+// NewDatabase), for logging in as the metrics exporter's role rather than as
+// the database's owner.
+func (s *Server) AsExporter(databaseURL string) (string, error) {
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		return "", err
+	}
+	u.User = url.UserPassword(exporter, s.password)
+	return u.String(), nil
 }
 
 // Stop stops Postgres, as an outage would: every connection is closed and new

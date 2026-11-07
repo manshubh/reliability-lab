@@ -154,6 +154,45 @@ func TestShutdownGivesUpAtTheTimeout(t *testing.T) {
 	}
 }
 
+// A service's own stop runs once readiness fails, while the probes and
+// /metrics are still served, and the server only stops after it returns.
+func TestShutdownRunsTheServicesStopFirst(t *testing.T) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + ln.Addr().String()
+	s := New(Config{ShutdownTimeout: time.Second}, slog.New(slog.DiscardHandler), prometheus.NewRegistry(), http.NewServeMux())
+	stopping, release := make(chan struct{}), make(chan struct{})
+	s.OnShutdown(func() {
+		close(stopping)
+		<-release
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, ln) }()
+	waitFor(t, func() bool { c, _, _ := get(base, "/livez"); return c == http.StatusOK })
+
+	cancel()
+	<-stopping
+	if code, _ := mustGet(t, base, "/readyz"); code != http.StatusServiceUnavailable {
+		t.Errorf("/readyz = %d while the service stops, want 503", code)
+	}
+	if code, _ := mustGet(t, base, "/metrics"); code != http.StatusOK {
+		t.Errorf("/metrics = %d while the service stops, want 200: its last metrics must still be scraped", code)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("Serve returned %v before the service's stop did", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Errorf("Serve() = %v, want nil", err)
+	}
+}
+
 func TestProbesAndScrapesAreNotCounted(t *testing.T) {
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /items/{id}", func(w http.ResponseWriter, _ *http.Request) {

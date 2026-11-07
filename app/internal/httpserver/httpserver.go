@@ -4,7 +4,9 @@
 //
 // Shutdown, on SIGTERM:
 //
-//  1. Readiness fails at once, while the server keeps serving.
+//  1. Readiness fails at once, while the server keeps serving. A service with
+//     work of its own besides requests (the worker's jobs) stops it now, with
+//     the functions given to OnShutdown, before anything else.
 //  2. It waits ShutdownDelay. Kubernetes removes a terminating pod from its
 //     Service's endpoints, but the gateway and kube-proxy only stop sending it
 //     requests once that change reaches them. Until then requests keep
@@ -87,6 +89,7 @@ type Server struct {
 	log      *slog.Logger
 	srv      *http.Server
 	checks   []Check
+	stops    []func()
 	draining atomic.Bool
 	// ready is the last readiness answer, so only a change is logged rather
 	// than every probe.
@@ -130,6 +133,14 @@ func New(cfg Config, log *slog.Logger, reg *prometheus.Registry, routes http.Han
 	return s
 }
 
+// OnShutdown adds stop to the shutdown: it runs once readiness fails and
+// before the delay, while the server goes on serving, the probes and
+// /metrics included, so what the stop does is still scraped. stop bounds its
+// own time; whatever it takes comes out of the pod's grace period too.
+func (s *Server) OnShutdown(stop func()) {
+	s.stops = append(s.stops, stop)
+}
+
 // ListenAndServe serves on cfg.Addr until the process gets SIGTERM (what the
 // kubelet sends) or SIGINT (Ctrl-C), then shuts down as described above. A
 // second signal during the shutdown kills the process at once.
@@ -161,8 +172,16 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 
 	s.draining.Store(true)
-	s.log.Info("shutdown: readiness now fails; still serving while the endpoint is removed",
-		"delay", s.cfg.ShutdownDelay.String())
+	if len(s.stops) > 0 {
+		s.log.Info("shutdown: readiness now fails; stopping the service's own work first")
+		for _, stop := range s.stops {
+			stop()
+		}
+		s.log.Info("shutdown: still serving while the endpoint is removed", "delay", s.cfg.ShutdownDelay.String())
+	} else {
+		s.log.Info("shutdown: readiness now fails; still serving while the endpoint is removed",
+			"delay", s.cfg.ShutdownDelay.String())
+	}
 	time.Sleep(s.cfg.ShutdownDelay)
 
 	s.log.Info("shutdown: no new connections; waiting for in-flight requests",

@@ -279,3 +279,49 @@ func sections(file string) (up, down string, err error) {
 	}
 	return found["Up"], found["Down"], nil
 }
+
+// An order is completed with its charge, or pending without one: the
+// database refuses anything in between.
+func TestAChargeIsSetExactlyWhenTheOrderIsCompleted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := open(t)
+	up(t, db)
+	insert := func(status, completedAt, chargeID string) error {
+		_, err := db.ExecContext(ctx, `INSERT INTO orders (idempotency_key, request_hash, item_id, quantity, amount_cents, status, completed_at, charge_id)
+			VALUES (gen_random_uuid()::text, sha256('x'), 1, 1, 100, $1, `+completedAt+`, `+chargeID+`)`, status)
+		return err
+	}
+	for _, tt := range []struct {
+		status, completedAt, chargeID string
+		ok                            bool
+	}{
+		{"pending", "NULL", "NULL", true},
+		{"completed", "now()", "'ch-1'", true},
+		{"completed", "now()", "NULL", false},
+		{"pending", "NULL", "'ch-1'", false},
+	} {
+		err := insert(tt.status, tt.completedAt, tt.chargeID)
+		if (err == nil) != tt.ok {
+			t.Errorf("status %s, charge %s: error %v, want ok=%v", tt.status, tt.chargeID, err, tt.ok)
+		}
+	}
+}
+
+// The exporter's role may read the tables the queue is measured from, and
+// no other.
+func TestTheExporterReadsOnlyTheQueuesTables(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := open(t)
+	up(t, db)
+	for table, want := range map[string]bool{"orders": true, "river_job": true, "catalog_items": false, "river_queue": false} {
+		var got bool
+		if err := db.QueryRowContext(ctx, "SELECT has_table_privilege('cnpg_metrics_exporter', $1, 'SELECT')", table).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("cnpg_metrics_exporter can read %s: %v, want %v", table, got, want)
+		}
+	}
+}

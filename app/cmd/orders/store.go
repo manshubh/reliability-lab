@@ -36,13 +36,16 @@ type order struct {
 	Status      string
 	CreatedAt   time.Time
 	CompletedAt *time.Time
+	// ChargeID is the payment provider's charge, set by the worker when it
+	// completes the order.
+	ChargeID *string
 }
 
-const orderColumns = "id, item_id, quantity, amount_cents, status, created_at, completed_at"
+const orderColumns = "id, item_id, quantity, amount_cents, status, created_at, completed_at, charge_id"
 
 func scanOrder(row pgx.Row, extra ...any) (order, error) {
 	var o order
-	err := row.Scan(append([]any{&o.ID, &o.ItemID, &o.Quantity, &o.AmountCents, &o.Status, &o.CreatedAt, &o.CompletedAt}, extra...)...)
+	err := row.Scan(append([]any{&o.ID, &o.ItemID, &o.Quantity, &o.AmountCents, &o.Status, &o.CreatedAt, &o.CompletedAt, &o.ChargeID}, extra...)...)
 	return o, err
 }
 

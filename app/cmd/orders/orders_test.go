@@ -265,6 +265,26 @@ func TestGet(t *testing.T) {
 	}
 }
 
+// Once the worker has completed an order, reading it shows when, and which
+// charge paid for it. Here the test completes it, as the worker would.
+func TestGetShowsACompletedOrdersCharge(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newService(t, pg.NewDatabase(t), nil)
+	o := decode(t, s.post(newKey(), `{"item_id": 9, "quantity": 1}`))
+	if _, err := s.db.Exec(ctx, `UPDATE orders SET status = 'completed', completed_at = now(), charge_id = 'ch-42'
+		WHERE id = $1`, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := decode(t, s.get(o.ID.String()))
+	if got.Status != "completed" || got.CompletedAt == nil || got.ChargeID == nil || *got.ChargeID != "ch-42" {
+		t.Errorf("order = %+v, want completed, with completed_at and charge_id ch-42", got)
+	}
+	if strings.Contains(s.get(decode(t, s.post(newKey(), `{"item_id": 9, "quantity": 1}`)).ID.String()).Body.String(), "charge_id") {
+		t.Error("a pending order's JSON has a charge_id, want none until it is charged")
+	}
+}
+
 // Many requests with the same key at once: one places the order, every
 // other waits for it and gets the same order back, and one job is queued.
 func TestConcurrentRequestsWithTheSameKeyPlaceOneOrder(t *testing.T) {

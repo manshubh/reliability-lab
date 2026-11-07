@@ -46,6 +46,7 @@ type orderResponse struct {
 	Status      string     `json:"status"`
 	CreatedAt   time.Time  `json:"created_at"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	ChargeID    *string    `json:"charge_id,omitempty"`
 }
 
 type errorResponse struct {
@@ -163,7 +164,7 @@ func (o *orders) fail(w http.ResponseWriter, r *http.Request, msg string, err er
 func response(o order) orderResponse {
 	return orderResponse{
 		ID: o.ID, ItemID: o.ItemID, Quantity: o.Quantity, AmountCents: o.AmountCents,
-		Status: o.Status, CreatedAt: o.CreatedAt.UTC(), CompletedAt: o.CompletedAt,
+		Status: o.Status, CreatedAt: o.CreatedAt.UTC(), CompletedAt: o.CompletedAt, ChargeID: o.ChargeID,
 	}
 }
 
