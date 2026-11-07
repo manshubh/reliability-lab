@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Bring the lab's database to the desired state on the running cluster: the
 # CloudNativePG operator in namespace cnpg-system, the orders database (a
-# Cluster of two Postgres instances) in namespace app, and Prometheus's
-# scrape of both. Each step changes only what differs, so it is safe to run
-# again at any time.
+# Cluster of two Postgres instances) in namespace app, with the queries that
+# measure its order queue, and Prometheus's scrape of both. Each step changes
+# only what differs, so it is safe to run again at any time.
 #
 # `make up` runs it after platform/cluster/up.sh (which creates namespace
 # app), platform/observability/up.sh (the operator's PodMonitor needs the
@@ -58,14 +58,16 @@ wait_for_webhooks() {
   echo "    the operator's webhooks accept a Cluster"
 }
 
-# The database, and the PodMonitor that has Prometheus scrape its
-# instances. They live next to the services that will use the database, in
-# namespace app, which platform/cluster/up.sh creates. Without it, the
-# Cluster could only fail to apply, so say why.
+# The database, the queries its exporter runs to measure the order queue,
+# and the PodMonitor that has Prometheus scrape its instances. They live
+# next to the services that will use the database, in namespace app, which
+# platform/cluster/up.sh creates. Without it, the Cluster could only fail to
+# apply, so say why. The queries' ConfigMap goes first, so that it is there
+# when the instances start.
 apply_cluster() {
   kubectl --context "$CONTEXT" get namespace app >/dev/null 2>&1 ||
     die "namespace app doesn't exist, and orders-db lives there. platform/cluster/up.sh creates it; run 'make up', which runs that first."
-  apply_files "$DATA_DIR/orders-db.yaml" "$DATA_DIR/podmonitor.yaml"
+  apply_files "$DATA_DIR/orders-db-queries.yaml" "$DATA_DIR/orders-db.yaml" "$DATA_DIR/podmonitor.yaml"
 }
 
 # Ready once both instances run and pass their readiness probes. A new

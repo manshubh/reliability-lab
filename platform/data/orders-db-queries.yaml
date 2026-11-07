@@ -1,0 +1,95 @@
+# The order queue, measured by the database itself: queries that
+# CloudNativePG's exporter runs on the primary, next to its default ones, and
+# serves as metrics on each instance's metrics port, which
+# platform/data/podmonitor.yaml has Prometheus scrape. orders-db.yaml points
+# the Cluster at this ConfigMap.
+#
+# Why in the database rather than in the worker: the database is the queue's
+# source of truth, and its exporter runs whether or not a worker does. A
+# gauge the worker exported would vanish with the worker, which is exactly
+# when it is needed: a crash-looping, scaled-down or stuck worker leaves
+# orders waiting, and these numbers grow.
+#
+# How the exporter runs them, which the queries must allow for:
+#   - as the role cnpg_metrics_exporter, which may read only what it is
+#     granted: the migration that adds the queue's index grants it SELECT on
+#     orders and river_job
+#   - each query in a read-only transaction of its own, with search_path
+#     pinned to pg_catalog, public, pg_temp, so the tables are found in
+#     public, where the migrations put them
+#   - the results are kept for metricsQueriesTTL (orders-db.yaml) and served
+#     to every scrape in that time
+#   - each value column becomes cnpg_<query>_<column>, and each LABEL column a
+#     label on it
+#
+# predicate_query skips a query until it can work: until the migrations have
+# created the tables and granted the role access, it says false, and the
+# query isn't run, rather than failing at every scrape between the database
+# starting and the migrate Job.
+#
+# app/internal/schema's tests run each query here as that role, in such a
+# transaction, against the migrated schema, so a migration that breaks one
+# fails `make test`, not a dashboard.
+#
+# The label cnpg.io/reload has the instances reload this ConfigMap when it
+# changes, without a restart.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-db-queries
+  namespace: app
+  labels:
+    cnpg.io/reload: ""
+data:
+  queries: |
+    orders_pending:
+      # Orders placed and not completed yet: how many, and how long the
+      # oldest has waited (0 when none waits). The WHERE clause is the
+      # partial index's own, so both come from that index, which holds only
+      # the pending orders, however many orders were ever placed.
+      query: |
+        SELECT count(*) AS count,
+          coalesce(extract(epoch FROM now() - min(created_at)), 0) AS oldest_age_seconds
+        FROM orders
+        WHERE status = 'pending'
+      # Only the primary, so the numbers come from one instance, and after a
+      # failover from the new primary.
+      primary: true
+      target_databases: ["orders"]
+      predicate_query: |
+        SELECT count(*) = 2 AND coalesce(bool_and(has_table_privilege(c.oid, 'SELECT')), false)
+        FROM pg_class c
+        WHERE c.oid IN (to_regclass('public.orders'), to_regclass('public.river_job'))
+      metrics:
+        - count:
+            usage: GAUGE
+            description: Orders placed and not completed yet.
+        - oldest_age_seconds:
+            usage: GAUGE
+            description: How long the oldest order not completed yet has waited, in seconds; 0 when none waits.
+
+    process_order_jobs:
+      # The process_order jobs in River's table, by state, every state but
+      # completed (completed jobs are kept for a day, and say nothing about
+      # the queue). Every state is in the result, with 0 when no job is in
+      # it, so a state with no job reads 0 rather than no data. The states
+      # are compared as River's own enum type, not as text, so the index on
+      # state can be used.
+      query: |
+        SELECT s.state::text AS state, count(j.id) AS count
+        FROM unnest('{available,scheduled,retryable,running,discarded,cancelled}'::river_job_state[]) AS s (state)
+        LEFT JOIN river_job j ON j.state = s.state AND j.kind = 'process_order'
+        GROUP BY s.state
+      primary: true
+      target_databases: ["orders"]
+      predicate_query: |
+        SELECT count(*) = 2 AND coalesce(bool_and(has_table_privilege(c.oid, 'SELECT')), false)
+        FROM pg_class c
+        WHERE c.oid IN (to_regclass('public.orders'), to_regclass('public.river_job'))
+      metrics:
+        - state:
+            usage: LABEL
+            description: "The job's state in River: available, scheduled, retryable, running, discarded or cancelled."
+        - count:
+            usage: GAUGE
+            description: process_order jobs in this state.
