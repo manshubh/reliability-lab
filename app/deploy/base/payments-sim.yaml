@@ -70,7 +70,9 @@ spec:
           # throttled 0.7% of periods; 50m throttled 25%, and p99 rose to
           # about 150 ms. Go runs on at least two threads whatever the limit,
           # so a small quota is spent in bursts.
-          # With 400 charges in flight (LATENCY=2s), memory peaked at 35 MiB.
+          # With 400 charges in flight (LATENCY=2s), memory peaked at 35 MiB;
+          # at 300 charges/s with IDEMPOTENCY_KEYS' 25,000 keys remembered, at
+          # 32 MiB, with 52m of CPU and no throttled period.
           resources:
             requests:
               cpu: 200m

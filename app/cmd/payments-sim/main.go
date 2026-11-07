@@ -3,8 +3,13 @@
 // from the environment, so an experiment can make the provider slow or
 // failing without touching any code.
 //
-// Settings: LATENCY (50ms), ERROR_RATE (0, a fraction from 0 to 1), LOG_LEVEL
-// (info), ADDR (:8080), SHUTDOWN_DELAY (5s) and SHUTDOWN_TIMEOUT (20s).
+// A charge sent with an Idempotency-Key is made once: the same request again
+// gets the first answer back, as from a real provider, so a client may retry.
+//
+// Settings: LATENCY (50ms), ERROR_RATE (0, a fraction from 0 to 1),
+// IDEMPOTENCY_KEYS (25000) and IDEMPOTENCY_TTL (1h) (see loadCharger),
+// LOG_LEVEL (info), ADDR (:8080), SHUTDOWN_DELAY (5s) and SHUTDOWN_TIMEOUT
+// (20s).
 package main
 
 import (
@@ -46,8 +51,12 @@ func run() int {
 	routes := http.NewServeMux()
 	routes.HandleFunc("POST /charge", charger.charge)
 
-	log.Info("starting", "latency", charger.latency.String(), "error_rate", charger.errorRate)
-	server := httpserver.New(serverConfig, log, telemetry.NewRegistry(), routes)
+	reg := telemetry.NewRegistry()
+	reg.MustRegister(charger.metrics()...)
+
+	log.Info("starting", "latency", charger.latency.String(), "error_rate", charger.errorRate,
+		"idempotency_keys", charger.replays.limit, "idempotency_ttl", charger.replays.ttl.String())
+	server := httpserver.New(serverConfig, log, reg, routes)
 	if err := server.ListenAndServe(); err != nil {
 		log.Error("server failed", "error", err.Error())
 		return 1
