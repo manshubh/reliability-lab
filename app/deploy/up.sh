@@ -2,10 +2,12 @@
 # Build the lab's services and bring their deployment to the desired state:
 # ko builds each image and pushes it to the lab's registry; the Job in
 # app/deploy/migrate brings the database's schema up to date; then the
-# manifests in app/deploy/base are applied with those images by digest, and
-# the script waits until every service has rolled out and Prometheus scrapes
-# it. ko builds reproducibly, so an unchanged tree gives the same digests,
-# nothing is changed or run again, and it is safe to run again at any time.
+# manifests in app/deploy/base (the services and the journeys' routes) are
+# applied with those images by digest, and the script waits until every
+# service has rolled out, Prometheus scrapes it, and every journey answers
+# through the gateway. ko builds reproducibly, so an unchanged tree gives
+# the same digests, nothing is changed or run again, and it is safe to run
+# again at any time.
 #
 # `make up` runs it last, after the platform (the namespace, the metrics
 # stack's PodMonitor CRD and the database are all there by then), with the
@@ -26,7 +28,7 @@ SELECTOR=app.kubernetes.io/part-of=reliability-lab
 # cluster and the registry.
 check_app_prerequisites() {
   local tool
-  for tool in kubectl ko curl; do
+  for tool in kubectl ko curl docker; do
     command -v "$tool" >/dev/null || die "$tool isn't on PATH. Run this through 'make up'."
   done
   kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 ||
@@ -167,14 +169,83 @@ wait_for_scrapes() {
     --output jsonpath='{range .items[*]}{.metadata.name} {.spec.replicas}{"\n"}{end}')
 }
 
+# Each journey, with a request api answers without placing an order, the
+# status api answers it with, and a piece of api's body that no proxy in
+# front of it would write: a 503 or 404 from Traefik, or a 200 from some
+# other backend, doesn't pass. One per line: journey|method|path|status|text.
+JOURNEY_PROBES='browse|GET|/catalog|200|"items":[
+place-order|POST|/orders|400|Idempotency-Key header is required
+view-order|GET|/orders/00000000-0000-0000-0000-000000000000|404|there is no order'
+
+# How long every journey gets, in all, to answer from api. A Deployment is
+# rolled out once its pods are ready, but each Traefik pod only routes to
+# them once it has seen the new endpoints, and it does so on its own
+# schedule. Measured on ten fresh clusters, the wait took 0 to 1 s, and the
+# smoke test that followed met no 503; 60 s leaves room for a slow machine
+# without hiding a route that will never work.
+JOURNEY_TIMEOUT_SECONDS=60
+
+# answer METHOD URL: one request, printed as its status code and body on one
+# line, or as 000 and curl's error when no answer came.
+answer() {
+  local out
+  if ! out=$(curl --silent --show-error --max-time 5 --request "$1" --write-out '\n%{http_code}' "$2" 2>&1); then
+    echo "000 $(tr '\n' ' ' <<<"$out")"
+    return
+  fi
+  # The code is the last line; the body is everything before it.
+  printf '%s %s\n' "${out##*$'\n'}" "$(tr -d '\n' <<<"${out%$'\n'*}")"
+}
+
+# journeys_answer_at BASE WHERE START: wait until every journey answers from
+# api through BASE (WHERE says what that is, for the message), or the time
+# since START runs out.
+journeys_answer_at() {
+  local base=$1 where=$2 start=$3 journey method path status text got
+  while IFS='|' read -r journey method path status text; do
+    until got=$(answer "$method" "$base$path") && [ "${got%% *}" = "$status" ] &&
+      grep -F -- "$text" <<<"$got" >/dev/null; do
+      if [ $((SECONDS - start)) -ge "$JOURNEY_TIMEOUT_SECONDS" ]; then
+        die "journey $journey ($method $path) doesn't answer from api through $where after ${JOURNEY_TIMEOUT_SECONDS}s: expected $status, last got: ${got:0:300}. See: kubectl --context $CONTEXT --namespace app get httproutes,pods"
+      fi
+      sleep 1
+    done
+  done <<<"$JOURNEY_PROBES"
+}
+
+# The last step, so make up returns only once a user's request would be
+# answered by the real api, not refused by a gateway that hasn't caught up.
+# Through each Traefik pod in turn, because the host port spreads requests
+# over them, and one may have caught up before the other: the API server's
+# proxy reaches each pod's web entrypoint directly. Then through the host
+# port itself, the way a user's request arrives. Only requests that change
+# nothing: make up places no order.
+wait_for_journeys() {
+  local start=$SECONDS pods pod port gateway count=0
+  trap stop_proxy EXIT
+  start_proxy || die "couldn't start kubectl proxy to reach the Traefik pods"
+  pods=$(kubectl --context "$CONTEXT" --namespace gateway get pods --selector app.kubernetes.io/name=traefik \
+    --field-selector status.phase=Running --output jsonpath='{.items[*].metadata.name}')
+  [ -n "$pods" ] || die "no Traefik pod is running in namespace gateway"
+  for pod in $pods; do
+    port=$(kubectl --context "$CONTEXT" --namespace gateway get pod "$pod" \
+      --output jsonpath='{.spec.containers[0].ports[?(@.name=="web")].containerPort}')
+    journeys_answer_at "$PROXY/api/v1/namespaces/gateway/pods/$pod:$port/proxy" "Traefik pod $pod" "$start"
+    count=$((count + 1))
+  done
+  gateway=$(docker port "$CLUSTER-control-plane" 30080/tcp) || die "the cluster has no gateway port"
+  journeys_answer_at "http://$gateway" "the gateway's host port, $gateway" "$start"
+  echo "    every journey answers from api through $count Traefik pod(s) and http://$gateway, after $((SECONDS - start))s"
+}
+
 show_app() {
+  local gateway
+  gateway=$(docker port "$CLUSTER-control-plane" 30080/tcp)
   echo
-  echo "The app is deployed in namespace app. To call payments-sim from your machine:"
-  echo "  kubectl --context $CONTEXT --namespace app port-forward service/payments-sim 8081:8080"
-  echo "  curl -i -X POST localhost:8081/charge -d '{\"order_id\": \"o-1\", \"amount_cents\": 1250}'"
-  echo "And to place an order:"
-  echo "  kubectl --context $CONTEXT --namespace app port-forward service/orders 8082:8080"
-  echo "  curl -i -X POST localhost:8082/internal/orders -H 'Idempotency-Key: try-1' -d '{\"item_id\": 42, \"quantity\": 2}'"
+  echo "The app is deployed in namespace app, behind the gateway on http://$gateway. Try:"
+  echo "  curl -s 'http://$gateway/catalog?limit=3'"
+  echo "  curl -i -X POST http://$gateway/orders -H 'Idempotency-Key: try-1' -d '{\"item_id\": 42, \"quantity\": 2}'"
+  echo "  curl -s http://$gateway/orders/<the id it answered>"
 }
 
 step "check prerequisites" check_app_prerequisites
@@ -183,5 +254,6 @@ step "migrate the database" migrate_database
 step "apply the app" apply_app
 step "wait for the rollouts" wait_for_rollouts
 step "wait for Prometheus's scrapes" wait_for_scrapes
+step "wait for every journey to answer" wait_for_journeys
 show_app
 summary

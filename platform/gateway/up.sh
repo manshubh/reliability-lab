@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Bring the lab's front door to the desired state on the running cluster: the
-# Gateway API CRDs, Traefik as their implementation, the lab Gateway, one
-# HTTPRoute per user journey in front of a stand-in api, and Prometheus's
-# scrape of Traefik. Each step changes only what differs, so it is safe to
-# run again at any time.
+# Gateway API CRDs, Traefik as their implementation, the lab Gateway, and
+# Prometheus's scrape of Traefik. Each step changes only what differs, so it
+# is safe to run again at any time.
+#
+# The routes aren't here: each journey's HTTPRoute belongs to the app, which
+# deploys it with the services it routes to (app/deploy/base/routes.yaml).
+# Until then the Gateway answers 404 to everything.
 #
 # `make up` runs it after platform/cluster/up.sh and
 # platform/observability/up.sh, and before platform/data/up.sh, with the
@@ -62,26 +65,6 @@ wait_for_gateway() {
     gateway/lab --timeout=120s
 }
 
-# One HTTPRoute per journey, and the stand-in api they send requests to. Both
-# go in namespace app, which platform/cluster/up.sh creates.
-apply_routes() {
-  apply_files "$GATEWAY_DIR/routes.yaml" "$GATEWAY_DIR/stand-in-api.yaml"
-}
-
-# A route is in service once the Gateway has accepted it (Accepted) and its
-# backend Service exists (ResolvedRefs).
-wait_for_routes() {
-  local condition
-  kubectl --context "$CONTEXT" --namespace app wait --for=condition=Available \
-    deployment/api --timeout="$PULL_TIMEOUT"
-  for condition in Accepted ResolvedRefs; do
-    kubectl --context "$CONTEXT" --namespace app wait --all httproute --timeout=60s \
-      --for=jsonpath="{.status.parents[?(@.parentRef.name==\"lab\")].conditions[?(@.type==\"$condition\")].status}=True" \
-      >/dev/null
-  done
-  echo "    every route in namespace app is Accepted, with its references resolved"
-}
-
 # Every Traefik pod, so the gateway's metrics are flowing when make up returns
 # (see wait_for_scrape in common.sh).
 wait_for_traefik_scrape() {
@@ -95,7 +78,7 @@ show_gateway() {
   local gateway
   gateway=$(docker port "$CLUSTER-control-plane" 30080/tcp)
   echo
-  echo "The gateway is ready on http://$gateway. Try: curl -i http://$gateway/catalog"
+  echo "The gateway is ready on http://$gateway. The journeys' routes come with the app."
 }
 
 step "check prerequisites" check_prerequisites
@@ -103,8 +86,6 @@ step "install the Gateway API CRDs" install_gateway_api
 step "apply the Gateway" apply_gateway
 step "install Traefik" install_traefik
 step "wait for the Gateway" wait_for_gateway
-step "apply the routes and the api" apply_routes
-step "wait for the api and the routes" wait_for_routes
 step "wait for Prometheus to scrape it" wait_for_traefik_scrape
 show_gateway
 summary

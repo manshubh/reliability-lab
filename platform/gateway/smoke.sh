@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check the front door end to end: each user journey's request is routed to
-# the api, requests no journey matches get a 404, and Traefik's metrics have a
+# the api, which answers it (requests that need no order, so none is placed
+# here), requests no journey matches get a 404, and Traefik's metrics have a
 # series per journey with the SLO thresholds as histogram bucket edges, which
 # is what the SLOs will be computed from.
 #
@@ -11,7 +12,7 @@ set -euo pipefail
 # shellcheck source=../cluster/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../cluster/common.sh"
 
-# The journeys, as the HTTPRoutes in routes.yaml name them.
+# The journeys, as the HTTPRoutes in app/deploy/base/routes.yaml name them.
 JOURNEYS="browse place-order view-order"
 FAILURES=0
 
@@ -74,8 +75,10 @@ before=$(traefik_metrics) || before=""
 echo "Requests through http://$GATEWAY"
 expect GET /catalog 200
 expect GET /catalog/42 200
-expect POST /orders 200
-expect GET /orders/42 200
+# Without an Idempotency-Key, api refuses the order before calling orders.
+expect POST /orders 400
+# No order has the nil UUID: api asks orders, which answers 404.
+expect GET /orders/00000000-0000-0000-0000-000000000000 404
 # GET /orders would match view-order (a PathPrefix ignores the trailing
 # slash), so the method check uses a method no journey has.
 expect PUT /orders 404

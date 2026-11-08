@@ -72,41 +72,10 @@ check_migrations() {
   fi
 }
 
-# kubectl's own requests through the API server can't carry headers of our
-# choosing (`create --raw` sends only a body), and placing an order needs an
-# Idempotency-Key. So the order checks go through `kubectl proxy`, on a
-# port the system picks, for as long as they run. It is started in this
-# shell, not in a $(...) subshell, so that the trap knows its PID and stops
-# it however the script ends.
-PROXY=""
-PROXY_LOG=""
-PROXY_PID=""
-stop_proxy() {
-  if [ -n "$PROXY_PID" ]; then
-    kill "$PROXY_PID" 2>/dev/null || true
-    # Reaped here, so bash doesn't report the kill.
-    wait "$PROXY_PID" 2>/dev/null || true
-  fi
-  if [ -n "$PROXY_LOG" ]; then rm -f "$PROXY_LOG"; fi
-}
+# Placing an order needs an Idempotency-Key header, which `kubectl create
+# --raw` can't send, so the order checks go through `kubectl proxy`
+# (start_proxy in common.sh), stopped however the script ends.
 trap stop_proxy EXIT
-
-# start_proxy: start kubectl proxy and set PROXY to its address, or fail.
-start_proxy() {
-  local tries=0 address=""
-  PROXY_LOG=$(mktemp)
-  kubectl --context "$CONTEXT" proxy --port=0 >"$PROXY_LOG" 2>&1 &
-  PROXY_PID=$!
-  until address=$(sed -n 's/^Starting to serve on \(.*\)$/\1/p' "$PROXY_LOG") && [ -n "$address" ]; do
-    tries=$((tries + 1))
-    if [ "$tries" -ge 50 ] || ! kill -0 "$PROXY_PID" 2>/dev/null; then
-      echo "kubectl proxy didn't start: $(cat "$PROXY_LOG")" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
-  PROXY="http://$address"
-}
 
 # post_order URL KEY: POST one order with KEY, and print the status code,
 # then the body, on one line.

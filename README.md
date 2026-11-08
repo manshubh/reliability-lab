@@ -2,7 +2,7 @@
 
 A small production-like system that breaks itself on purpose, recovers, and publishes what happened.
 
-> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics and its database work, with a stand-in behind the gateway until the real services land. This README grows as each part lands.
+> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics, its database and the services behind the gateway work. This README grows as each part lands.
 
 ## What it will do
 
@@ -98,7 +98,7 @@ The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafa
 
 Every request enters through one gateway: [Traefik](https://traefik.io), configured only through the Kubernetes [Gateway API](https://gateway-api.sigs.k8s.io). Its files are in `platform/gateway/`.
 
-- **Where requests go.** Port 8080 on your machine reaches a NodePort on the cluster, which forwards each request to one of two Traefik pods, in different zones, so the loss of a node doesn't close the door. Traefik sends it on to the `api` Service in namespace `app`. For now, `api` is a stand-in that answers 200 to everything.
+- **Where requests go.** Port 8080 on your machine reaches a NodePort on the cluster, which forwards each request to one of two Traefik pods, in different zones, so the loss of a node doesn't close the door. Traefik sends it on to the `api` Service in namespace `app`.
 - **How journeys are routed.** Each user journey has its own HTTPRoute: `browse` (`GET /catalog`), `place-order` (`POST /orders`) and `view-order` (`GET /orders/<id>`). Anything else gets a 404. A `PathPrefix` match covers whole path segments and ignores a trailing slash, so `GET /orders` also matches `view-order` (`/orders/`); that is how the Gateway API defines it.
 - **Where the metrics come from.** Traefik counts and times every request it serves. The route's name is part of the `router` label of `traefik_router_requests_total` and `traefik_router_request_duration_seconds`, so each journey's SLOs are measured at the gateway, and the duration buckets include the SLO thresholds, 250 ms and 500 ms. Traefik gives up on a backend after 15 s and answers 504, so even a hung request is counted.
 
@@ -133,7 +133,7 @@ kubectl --context kind-lab --namespace app exec -it orders-db-1 -- psql orders
 
 ## The app
 
-The services are small Go programs in one module, in `app/`. So far there are `payments-sim`, a stand-in for a third-party payment provider, and `orders`; `api` and `worker` follow.
+The services are small Go programs in one module, in `app/`: `api`, behind the gateway; `orders`; `worker`; and `payments-sim`, a stand-in for a third-party payment provider.
 
 - **payments-sim.** `POST /charge` with `{"order_id": "o-1", "amount_cents": 1250}` waits `LATENCY` (50 ms), then answers 200 with a `charge_id`, or 503 for the fraction `ERROR_RATE` (0) of charges. Both are environment variables, so an experiment can make the provider slow or failing without code changes. A change made by hand, such as `kubectl --context kind-lab --namespace app set env deployment/payments-sim ERROR_RATE=0.5`, lasts until the next `make up`, which puts the manifests' values back. One replica: it plays an outside dependency, not part of the system under test.
 - **orders.** Stores orders; it is internal, for the api to call, and the gateway doesn't route to it. `POST /internal/orders` with an `Idempotency-Key` header and `{"item_id": 42, "quantity": 2}` stores the order, at the item's price, and queues its `process_order` job in the same transaction, then answers 201 with the order. The same request again, with the same key, gets the same order back (200) and queues nothing, so a client can retry safely; the same key with a different request gets 422. `GET /internal/orders/<id>` reads an order back. Each request's database work has `REQUEST_TIMEOUT` (2 s), then gets 503. Two replicas, in different zones; `/readyz` fails while the database doesn't answer, so a pod that can't reach it gets no traffic, and isn't restarted.

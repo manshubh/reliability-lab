@@ -156,6 +156,42 @@ wait_for_scrape() {
   echo "    Prometheus scrapes job $job: $count of $count target(s) up"
 }
 
+# kubectl's own requests through the API server can't carry headers of our
+# choosing, nor tell a caller the status code and body of a proxied answer
+# as it was. So scripts that need those go through `kubectl proxy`, on a
+# port the system picks, for as long as they run: start_proxy sets PROXY to
+# its address. Call it in the script's own shell, not in a $(...) subshell,
+# and `trap stop_proxy EXIT` first, so that the proxy is stopped however the
+# script ends.
+PROXY=""
+PROXY_LOG=""
+PROXY_PID=""
+stop_proxy() {
+  if [ -n "$PROXY_PID" ]; then
+    kill "$PROXY_PID" 2>/dev/null || true
+    # Reaped here, so bash doesn't report the kill.
+    wait "$PROXY_PID" 2>/dev/null || true
+  fi
+  if [ -n "$PROXY_LOG" ]; then rm -f "$PROXY_LOG"; fi
+}
+
+# start_proxy: start kubectl proxy and set PROXY to its address, or fail.
+start_proxy() {
+  local tries=0 address=""
+  PROXY_LOG=$(mktemp)
+  kubectl --context "$CONTEXT" proxy --port=0 >"$PROXY_LOG" 2>&1 &
+  PROXY_PID=$!
+  until address=$(sed -n 's/^Starting to serve on \(.*\)$/\1/p' "$PROXY_LOG") && [ -n "$address" ]; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 50 ] || ! kill -0 "$PROXY_PID" 2>/dev/null; then
+      echo "kubectl proxy didn't start: $(cat "$PROXY_LOG")" >&2
+      return 1
+    fi
+    sleep 0.1
+  done
+  PROXY="http://$address"
+}
+
 # require_registry: stop, with the fix, when the lab's registry doesn't
 # answer. Every image the lab builds is pushed there, and the nodes pull from
 # it.

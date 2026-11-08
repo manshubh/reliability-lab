@@ -24,3 +24,6 @@ resources:
   - podmonitor.yaml
   - payments-sim.yaml
   - orders.yaml
+  - worker.yaml
+  - api.yaml
+  - routes.yaml
