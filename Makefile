@@ -176,15 +176,15 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 	@platform/observability/grafana-password.sh
 
 .PHONY: smoke
-# The gateway's checks come first: their requests are the fresh traffic that
-# the metrics checks then look for in Prometheus, counted from this time on.
-# The database's come next, so that a broken database is reported as such
-# before the metrics checks find its scrape failing; they take a few seconds.
-# The app's checks send payments-sim a charge, which the metrics checks then
-# look for under its route pattern.
+# The database's checks come first, so that a broken database is reported as
+# such, before every journey fails because of it; they take a few seconds.
+# The gateway's checks follow: each journey's route reaches api. Then the
+# app's: each service, and each journey as a user takes it, an order placed
+# and completed. Their requests are the fresh traffic that the metrics
+# checks, last, look for in Prometheus, counted from this time on.
 # Each part runs only if the one before passed.
-smoke: | require-tools ## Check every user journey through the gateway, then Postgres and the app, then that the metrics saw them
-	@since=$$(date +%s) && platform/gateway/smoke.sh && platform/data/smoke.sh && \
+smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, then that the metrics saw them
+	@since=$$(date +%s) && platform/data/smoke.sh && platform/gateway/smoke.sh && \
 		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
 
 .PHONY: images

@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Check the metrics stack end to end: Prometheus is ready and every target it
 # scrapes is up, each journey's requests from this run reached Prometheus
-# under their journey label, payments-sim and orders counted this run's
-# charge and order under their route patterns, both Postgres instances
-# report through their exporter, no alert fires and no alerting rule is
-# loaded (a healthy lab must fire none), and Grafana answers on its host
-# port with a working Prometheus data source and the CloudNativePG
-# dashboard.
+# under their journey label, the services counted this run's requests under
+# their route patterns (api's orders, orders' orders, payments-sim's
+# charges), their calls to each other by peer (api to orders, the worker to
+# payments-sim), and the worker this run's completed order; both Postgres
+# instances report through their exporter, and the primary reports the
+# order queue; no alert fires and no alerting rule is loaded (a healthy lab
+# must fire none), and Grafana answers on its host port with a working
+# Prometheus data source and the CloudNativePG dashboard.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh and
-# app/deploy/smoke.sh, whose requests are the ones looked for, and
-# platform/data/smoke.sh. It passes the time the gateway's checks started in
-# LAB_SMOKE_SINCE. Run alone, it looks at the last five minutes. It prints
-# one line per check and exits non-zero if any fails.
+# app/deploy/smoke.sh, whose requests are the ones looked for. It passes
+# the time the checks started in LAB_SMOKE_SINCE. Run alone, it looks at
+# the last five minutes. It prints one line per check and exits non-zero if
+# any fails.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
@@ -23,7 +25,7 @@ JOURNEYS="browse place-order view-order"
 # cluster's and the metrics stack's own, then the gateway's, the database's
 # and the services'.
 JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana
-  gateway/traefik cnpg-system/cloudnative-pg app/postgres payments-sim orders"
+  gateway/traefik cnpg-system/cloudnative-pg app/postgres payments-sim orders worker api"
 # The Postgres instances: the orders-db Cluster in platform/data/orders-db.yaml.
 DB=orders-db
 DB_INSTANCES=2
@@ -128,24 +130,36 @@ check_journeys() {
   done
 }
 
-# The services label their request metrics by route pattern, never by raw
-# path, so app/deploy/smoke.sh's charge is counted under route="/charge",
-# and its order under route="/internal/orders", with code 201 for the first
-# POST (the second, a repeat, got 200).
-check_services() {
+# expect_counted WHO WHAT SERIES: SERIES grew in this run (WHO and WHAT name
+# it in the message).
+expect_counted() {
   local value
-  value=$(seen 'http_server_requests_total{job="payments-sim",method="POST",route="/charge",code="200"}')
+  value=$(seen "$3")
   if [ "${value%.*}" -gt 0 ] 2>/dev/null; then
-    pass "payments-sim: Prometheus has ${value%.*} charge(s) from this run under route=\"/charge\""
+    pass "$1: Prometheus has ${value%.*} $2 from this run"
   else
-    fail "payments-sim: no charge from this run under route=\"/charge\" after ${DEADLINE_SECONDS}s (got $value)"
+    fail "$1: no $2 from this run after ${DEADLINE_SECONDS}s (got $value): $3"
   fi
-  value=$(seen 'http_server_requests_total{job="orders",method="POST",route="/internal/orders",code="201"}')
-  if [ "${value%.*}" -gt 0 ] 2>/dev/null; then
-    pass "orders: Prometheus has ${value%.*} order(s) placed in this run under route=\"/internal/orders\""
-  else
-    fail "orders: no order placed in this run under route=\"/internal/orders\" after ${DEADLINE_SECONDS}s (got $value)"
-  fi
+}
+
+# The services label their request metrics by route pattern, never by raw
+# path, and their calls by peer, never by URL. app/deploy/smoke.sh's orders
+# were placed through api (route /orders) and directly (route
+# /internal/orders), each with code 201 the first time; its charge, and the
+# worker's for each order, are under route /charge.
+check_services() {
+  expect_counted api 'order(s) placed under route="/orders"' \
+    'http_server_requests_total{job="api",method="POST",route="/orders",code="201"}'
+  expect_counted api 'call(s) to orders under peer="orders"' \
+    'http_client_requests_total{job="api",peer="orders",method="POST",code="201"}'
+  expect_counted orders 'order(s) placed under route="/internal/orders"' \
+    'http_server_requests_total{job="orders",method="POST",route="/internal/orders",code="201"}'
+  expect_counted payments-sim 'charge(s) under route="/charge"' \
+    'http_server_requests_total{job="payments-sim",method="POST",route="/charge",code="200"}'
+  expect_counted worker 'charge(s) under peer="payments-sim"' \
+    'http_client_requests_total{job="worker",peer="payments-sim",method="POST",code="200"}'
+  expect_counted worker 'completed attempt(s)' 'job_attempts_total{job="worker",outcome="completed"}'
+  expect_counted worker 'completed order(s) in order_completion_seconds' 'order_completion_seconds_count{job="worker"}'
 }
 
 # A scrape can succeed while the exporter fails to reach Postgres: up is 1,
@@ -161,6 +175,26 @@ check_postgres() {
     pass "$DB: all $DB_INSTANCES instances report cnpg_collector_up 1"
   else
     fail "$DB: ${value%.*} instance(s) report cnpg_collector_up 1, $DB_INSTANCES expected"
+  fi
+}
+
+# The database's exporter measures the order queue on the primary (the
+# queries in platform/data/orders-db-queries.yaml): pending orders, the
+# oldest one's age, and process_order jobs in each of six states, every one
+# of them present even at 0.
+check_queue() {
+  local value
+  value=$(scalar "count(cnpg_orders_pending_count{namespace=\"app\",pod=~\"$DB-[0-9]+\"}) + count(cnpg_orders_pending_oldest_age_seconds{namespace=\"app\",pod=~\"$DB-[0-9]+\"})")
+  if [ "${value%.*}" = 2 ]; then
+    pass "$DB: the primary reports cnpg_orders_pending_count and cnpg_orders_pending_oldest_age_seconds"
+  else
+    fail "$DB: expected one cnpg_orders_pending_count and one cnpg_orders_pending_oldest_age_seconds series, from the primary; got ${value:-none}"
+  fi
+  value=$(scalar "count(cnpg_process_order_jobs_count{namespace=\"app\",pod=~\"$DB-[0-9]+\"})")
+  if [ "${value%.*}" = 6 ]; then
+    pass "$DB: the primary reports cnpg_process_order_jobs_count for all 6 states"
+  else
+    fail "$DB: expected cnpg_process_order_jobs_count for 6 states, from the primary; got ${value:-none}"
   fi
 }
 
@@ -236,6 +270,7 @@ check_targets
 check_journeys
 check_services
 check_postgres
+check_queue
 check_alerts
 echo "Grafana"
 check_grafana

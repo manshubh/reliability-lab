@@ -96,10 +96,11 @@ The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafa
 
 ## The front door
 
-Every request enters through one gateway: [Traefik](https://traefik.io), configured only through the Kubernetes [Gateway API](https://gateway-api.sigs.k8s.io). Its files are in `platform/gateway/`.
+Every request enters through one gateway: [Traefik](https://traefik.io), configured only through the Kubernetes [Gateway API](https://gateway-api.sigs.k8s.io). Its files are in `platform/gateway/`; the journeys' routes come with the app, in `app/deploy/base/routes.yaml`.
 
 - **Where requests go.** Port 8080 on your machine reaches a NodePort on the cluster, which forwards each request to one of two Traefik pods, in different zones, so the loss of a node doesn't close the door. Traefik sends it on to the `api` Service in namespace `app`.
-- **How journeys are routed.** Each user journey has its own HTTPRoute: `browse` (`GET /catalog`), `place-order` (`POST /orders`) and `view-order` (`GET /orders/<id>`). Anything else gets a 404. A `PathPrefix` match covers whole path segments and ignores a trailing slash, so `GET /orders` also matches `view-order` (`/orders/`); that is how the Gateway API defines it.
+- **How journeys are routed.** Each user journey has its own HTTPRoute: `browse` (`GET /catalog`), `place-order` (`POST /orders`) and `view-order` (`GET /orders/<id>`). Anything else gets a 404 from Traefik. A `PathPrefix` match covers whole path segments and ignores a trailing slash, so `GET /orders` also matches `view-order` (`/orders/`), and api answers it 405; that is how the Gateway API defines it.
+- **When `make up` returns.** Its last step waits until every journey answers from api, not from Traefik, through each Traefik pod and then through the host port, so the first request after it can't meet a gateway that hasn't caught up with api's pods yet. It sends only requests that change nothing: the catalog, an order without its key, and an order that doesn't exist.
 - **Where the metrics come from.** Traefik counts and times every request it serves. The route's name is part of the `router` label of `traefik_router_requests_total` and `traefik_router_request_duration_seconds`, so each journey's SLOs are measured at the gateway, and the duration buckets include the SLO thresholds, 250 ms and 500 ms. Traefik gives up on a backend after 15 s and answers 504, so even a hung request is counted.
 
 ## Metrics
@@ -133,40 +134,61 @@ kubectl --context kind-lab --namespace app exec -it orders-db-1 -- psql orders
 
 ## The app
 
-The services are small Go programs in one module, in `app/`: `api`, behind the gateway; `orders`; `worker`; and `payments-sim`, a stand-in for a third-party payment provider.
+The services are small Go programs in one module, in `app/`. A user's requests reach `api` through the gateway; `api` reads the catalog itself and hands orders to `orders`; `worker` charges each order at `payments-sim` and completes it.
 
-- **payments-sim.** `POST /charge` with `{"order_id": "o-1", "amount_cents": 1250}` waits `LATENCY` (50 ms), then answers 200 with a `charge_id`, or 503 for the fraction `ERROR_RATE` (0) of charges. Both are environment variables, so an experiment can make the provider slow or failing without code changes. A change made by hand, such as `kubectl --context kind-lab --namespace app set env deployment/payments-sim ERROR_RATE=0.5`, lasts until the next `make up`, which puts the manifests' values back. One replica: it plays an outside dependency, not part of the system under test.
-- **orders.** Stores orders; it is internal, for the api to call, and the gateway doesn't route to it. `POST /internal/orders` with an `Idempotency-Key` header and `{"item_id": 42, "quantity": 2}` stores the order, at the item's price, and queues its `process_order` job in the same transaction, then answers 201 with the order. The same request again, with the same key, gets the same order back (200) and queues nothing, so a client can retry safely; the same key with a different request gets 422. `GET /internal/orders/<id>` reads an order back. Each request's database work has `REQUEST_TIMEOUT` (2 s), then gets 503. Two replicas, in different zones; `/readyz` fails while the database doesn't answer, so a pod that can't reach it gets no traffic, and isn't restarted.
+```text
+browse        GET /catalog, /catalog/<id>   gateway -> api -> Postgres (catalog_items)
+place order   POST /orders                  gateway -> api -> orders -> Postgres (the order and its job, one transaction)
+view order    GET /orders/<id>              gateway -> api -> orders -> Postgres
+process       (no request)                  worker <- the job queue (River, in Postgres)
+                                            worker -> payments-sim (the charge), then Postgres (the order completed)
+```
+
+- **api.** The public surface, behind the gateway. `GET /catalog?after=<id>&limit=<n>` pages through the catalog by id: 20 items by default, 100 at most, with the next page's URL in `next` until the last page. Paging is by key, not by offset, so a page deep in the catalog costs what the first does. `GET /catalog/<id>` reads one item. `POST /orders` needs an `Idempotency-Key` header, then goes to orders as it came; `GET /orders/<id>` too. orders' answers come back as they were, with the `Location` of a new order in api's terms (`/orders/<id>`). api waits `ORDERS_TIMEOUT` (3 s) for orders, a little longer than orders waits for the database, so that orders' own 503 reaches the client; after that api answers 504, and 502 when orders can't be reached at all. Its readiness checks the database only, never orders, so an orders outage doesn't take browsing with it. Two replicas, in different zones.
+- **worker.** Works the `process_order` jobs that orders queues. For each, it reads the order, charges payments-sim with the order's ID as the `Idempotency-Key`, and then, in one short transaction, marks the order `completed` with the charge's `charge_id` and completes the job. Nothing is held in the database while payments-sim answers, so a slow or failing payments-sim can't use up the database's connections. River delivers a job at least once: a job that runs again, after a crash, is charged with the same key and gets the same charge. A failed attempt is tried again later, with River's backoff (1 s, 16 s, 81 s and on, up to 25 attempts). An attempt may take `JOB_TIMEOUT` (10 s), the charge `CHARGE_TIMEOUT` (2 s); a job whose worker died is run again a minute or so later (River looks for them every 30 s; 71 s, measured); at shutdown, running jobs get 10 s, then go back to the queue. Two replicas, in different zones, each working up to 10 jobs at once. It has no Service: it serves only its probes and metrics.
+- **payments-sim.** `POST /charge` with `{"order_id": "o-1", "amount_cents": 1250}` waits `LATENCY` (50 ms), then answers 200 with a `charge_id`, or 503 for the fraction `ERROR_RATE` (0) of charges. Both are environment variables, so an experiment can make the provider slow or failing without code changes. A change made by hand, such as `kubectl --context kind-lab --namespace app set env deployment/payments-sim ERROR_RATE=0.5`, lasts until the next `make up`, which puts the manifests' values back. With an `Idempotency-Key` header, the first successful charge under the key is remembered, and the same request again gets the same answer, as from a real provider (`charge_replays_total` counts them); the same key for another charge gets 422. It remembers up to 25,000 keys, for an hour, in memory only: a restart forgets them. One replica: it plays an outside dependency, not part of the system under test.
+- **orders.** Stores orders; it is internal, for the api to call, and the gateway doesn't route to it. `POST /internal/orders` with an `Idempotency-Key` header and `{"item_id": 42, "quantity": 2}` stores the order, at the item's price, and queues its `process_order` job in the same transaction, then answers 201 with the order. The same request again, with the same key, gets the same order back (200) and queues nothing, so a client can retry safely; the same key with a different request gets 422. `GET /internal/orders/<id>` reads an order back, with its `charge_id` once the worker has completed it. Each request's database work has `REQUEST_TIMEOUT` (2 s), then gets 503. Two replicas, in different zones; `/readyz` fails while the database doesn't answer, so a pod that can't reach it gets no traffic, and isn't restarted.
 - **The schema.** SQL migrations in `app/internal/schema`, numbered in order and applied with [goose](https://github.com/pressly/goose), build the orders database: the tables of [River](https://riverqueue.com), the job queue, which keeps its jobs in Postgres; the catalog, 1,000 items whose names and prices are computed from their IDs, so every database has the same; and the orders. `make up` runs them as the Kubernetes Job `migrate` (`app/deploy/migrate`) before it applies the services, so a service never meets an older schema than its own. The Job runs again only when it changes, as it does with every new migration, since that means a new image, and it applies only what is pending. If it fails, `make up` stops and prints its logs, and the services keep running as they were. The last run's log: `kubectl --context kind-lab --namespace app logs job/migrate`.
 - **What every service shares** (`app/internal/`).
   - Settings come from environment variables only, and a bad setting stops the service with every problem listed at once.
   - Logs are JSON lines that name the service and its version, plus the `trace_id` and `span_id` of the request they belong to. Each request continues the trace of its `traceparent` header, or starts one; no tracing backend is installed yet.
   - A service with a database connects through `app/internal/database`: a pool of up to `DB_MAX_CONNS` (8) connections per pod, opened only when needed, so a service whose database is down starts and waits, not ready, instead of crash-looping. Its `db_pool_*` metrics say how many connections are in use, idle or opening, and how often and how long requests waited for one.
   - `/metrics` has `http_server_requests_total` and `http_server_request_duration_seconds` by method, route and status code, with the gateway's buckets. The route is the pattern that matched, such as `/charge` or `/orders/{id}`, never the raw path, so the number of series stays fixed. `build_info` names the commit each pod runs.
+  - A service's calls to another are counted too, from the caller's side: `http_client_requests_total` and `http_client_request_duration_seconds` by peer (`orders`, `payments-sim`), method and status code, or `timeout` or `error` when no answer came. Each call carries the caller's trace in its `traceparent` header.
 - **Probes.** `/livez` answers while the process can serve at all, and checks no dependency: a slow database must never make Kubernetes restart every pod. `/readyz` also runs the service's dependency checks, and only takes the pod out of the Service's endpoints.
 - **Shutdown.** On SIGTERM, readiness fails at once while the server keeps serving for `SHUTDOWN_DELAY` (5 s), as the pod leaves its Service's endpoints and the gateway and kube-proxy catch up. Then it stops accepting connections and lets in-flight requests finish, for up to `SHUTDOWN_TIMEOUT` (20 s). Measured with two replicas behind the gateway at 100 requests/s, deleting one pod per run: with no delay, one run in five lost 15 requests (502 from the gateway); with the 5 s delay, none in four. Through the Service alone, kube-proxy dropped the pod fast enough that no run lost a request either way.
 - **Images.** `make up` and `make images` build them with [ko](https://ko.build): each binary goes on top of distroless `static` (a nonroot user, CA certificates, no shell), for arm64 and amd64, with no Dockerfile. They're pushed to the lab's registry on `localhost:5001` and deployed by digest. Builds are reproducible, so an unchanged tree gives the same digests and a second `make up` changes nothing.
-- **Manifests.** `app/deploy/base` holds them, for Kustomize. `make up` renders them and ko writes in each image's digest; the result is kept in `.cache/app/manifests.yaml`, and the migrate Job's in `.cache/app/migrate.yaml`. One PodMonitor scrapes every service, each as a job named after it (`job="payments-sim"`, `job="orders"`).
+- **Manifests.** `app/deploy/base` holds them, for Kustomize, with the journeys' HTTPRoutes. `make up` renders them and ko writes in each image's digest; the result is kept in `.cache/app/manifests.yaml`, and the migrate Job's in `.cache/app/migrate.yaml`. One PodMonitor scrapes every service, each as a job named after it (`job="api"`, `job="worker"`), the worker too, which has no Service.
+- **The queue, measured from the database.** How many orders wait, and for how long, isn't measured by the worker: a gauge the worker exported would vanish with the worker, which is when it is needed. CloudNativePG's exporter runs two queries of ours on the primary, from `platform/data/orders-db-queries.yaml`: `cnpg_orders_pending_count` and `cnpg_orders_pending_oldest_age_seconds`, and `cnpg_process_order_jobs_count` by River state (every state present, 0 included). The worker reports what only it knows: `order_completion_seconds`, from placed to completed, with 30 s, the freshness threshold, as a bucket edge; `job_attempts_total` by outcome; and `jobs_in_progress`.
 - **Resources and security.** CPU and memory requests equal their limits (Guaranteed QoS), sized from measurements written next to them. The platform creates namespace `app` (`platform/cluster/app-namespace.yaml`) and enforces the restricted Pod Security level there: a pod that could run as root, keeps a Linux capability or has no seccomp profile is refused. The app deploys into the namespace and doesn't own it, so removing the app can't remove the database.
 - **Tests.** `make test` runs the Go tests with the race detector. Those that need Postgres run it in Docker, through [testcontainers-go](https://golang.testcontainers.org): one container per test package, on the very image the cluster runs (read from `platform/data/orders-db.yaml`), and a database of its own for each test, copied from a template. Without Docker they fail, and say so, rather than skip.
 - **Checked before a cluster exists.** `make lint` checks the rendered app manifests and every manifest under `platform/` with [kubeconform](https://github.com/yannh/kubeconform), strictly, against schemas for the cluster's Kubernetes version, pinned to commits in `platform/versions.yaml`. The first run downloads the schemas it needs into `.cache/`.
-- **What `make smoke` checks.** Every service is fully rolled out and the migrate Job completed. payments-sim is ready and answers a charge. orders is ready, places an order, gives the same order back for the same request again, and reads it back, and the order's job is in River's table. Prometheus counted the charge under `route="/charge"` and the order under `route="/internal/orders"`.
+- **What `make smoke` checks.** Every service is fully rolled out and the migrate Job completed. payments-sim is ready, answers a charge, and the same charge again, with the same key, with the same charge ID. orders is ready, places an order, gives the same order back for the same request again, and reads it back, and the order's job is in River's table. Then each journey through the gateway, as a user takes it: the catalog's first page (20 items and a `next` link) and last page (none), an item, an unknown item (404) and a bad page (400); an order without a key (400), with a key (201 and its `Location`), and the same again (200, the same order); then the order, read until the worker has completed it with a `charge_id`, within 30 s. Prometheus saw all of it: each journey at the gateway, each service's requests and calls, the worker's completed order, and the queue's gauges.
 
-To try payments-sim from your machine:
+To try the journeys from your machine:
+
+```sh
+curl -s 'localhost:8080/catalog?limit=3'                     # then follow its "next" link
+curl -i localhost:8080/catalog/1001                          # 404: the catalog has 1,000 items
+curl -i -X POST localhost:8080/orders -H 'Idempotency-Key: try-1' -d '{"item_id": 42, "quantity": 2}'
+curl -i -X POST localhost:8080/orders -H 'Idempotency-Key: try-1' -d '{"item_id": 42, "quantity": 2}'  # 200: the same order
+curl -s localhost:8080/orders/<the id it answered>           # completed, with a charge_id, a moment later
+```
+
+And to watch the queue grow while payments-sim is slow (`make up` puts its latency back):
+
+```sh
+kubectl --context kind-lab --namespace app set env deployment/payments-sim LATENCY=1.5s
+```
+
+then place orders in a loop, and in Grafana's Explore, query `cnpg_orders_pending_count`, `cnpg_orders_pending_oldest_age_seconds` and `sum(jobs_in_progress)`, while `db_pool_connections{job="worker", state="in_use"}` stays flat.
+
+Each service can also be called directly, past the gateway, through a port-forward:
 
 ```sh
 kubectl --context kind-lab --namespace app port-forward service/payments-sim 8081:8080
-curl -i -X POST localhost:8081/charge -d '{"order_id": "o-1", "amount_cents": 1250}'
-curl -s localhost:8081/metrics | grep '^http_server_requests_total'
-```
-
-And orders:
-
-```sh
-kubectl --context kind-lab --namespace app port-forward service/orders 8082:8080
-curl -i -X POST localhost:8082/internal/orders -H 'Idempotency-Key: try-1' -d '{"item_id": 42, "quantity": 2}'
-curl -i -X POST localhost:8082/internal/orders -H 'Idempotency-Key: try-1' -d '{"item_id": 42, "quantity": 2}'  # 200: the same order
-curl -s localhost:8082/metrics | grep '^db_pool_'
+curl -i -X POST localhost:8081/charge -H 'Idempotency-Key: k-1' -d '{"order_id": "o-1", "amount_cents": 1250}'
+curl -s localhost:8081/metrics | grep -E '^(http_server_requests_total|charge_replays_total)'
 ```
 
 ## Contributing

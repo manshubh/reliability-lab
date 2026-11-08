@@ -5,9 +5,9 @@
 # the credentials the operator generated for the services connect through
 # orders-db-rw to the primary.
 #
-# `make smoke` runs it after platform/gateway/smoke.sh and before
-# platform/observability/smoke.sh. It prints one line per check and exits
-# non-zero if any fails.
+# `make smoke` runs it first, so that a broken database is reported as such
+# before the journeys that need it fail. It prints one line per check and
+# exits non-zero if any fails.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh
