@@ -49,6 +49,28 @@ spec:
   # resources: writes through orders-db-rw stopped for about 6 s, and the
   # whole update took 37 s.
   primaryUpdateMethod: switchover
+  # A deleted or evicted primary pod, a node drain and hibernation stop
+  # Postgres "smart" first: no new connection, while the open ones carry on
+  # until they disconnect, for up to smartShutdownTimeout, and only then
+  # "fast", which ends them. The services' pools never disconnect, so a
+  # smart shutdown always waited its whole 180 s (the default), and the
+  # replica was promoted only after it. 0 goes straight to the fast
+  # shutdown. A switchover, as in the updates above, is fast already.
+  #
+  # Measured by deleting the primary's pod while k6 sent 40 requests/s
+  # through the gateway (85% browse, 15% place order, so the worker
+  # charged too), one run each:
+  #   - 180: writes went on for 183 s on the open connections, failed for
+  #     1 s, and worked again 184 s after the delete, on the new primary;
+  #     25 of 11,603 requests failed
+  #   - 10: the same, 12 s after the delete; 22 of 6,002 failed
+  #   - 0: writes failed from 0.3 to 2.8 s and worked again after 3.3 s;
+  #     32 of 6,002 failed, some as 503 at the services' 2 s timeouts
+  # The worker retried no job in any run. About as many requests failed
+  # whatever the value: a smart shutdown only puts the failures off.
+  # Hibernating took 1.8 s instead of 185 s. Changing the value restarted no
+  # instance.
+  smartShutdownTimeout: 0
   # enablePDB is left at its default (true): the PodDisruptionBudget
   # orders-db-primary stops an eviction, such as a node drain, from taking
   # the primary down.
