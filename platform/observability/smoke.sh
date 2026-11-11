@@ -22,9 +22,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../cluster/common.sh"
 
 JOURNEYS="browse place-order view-order"
 # Every job the lab has Prometheus scrape, as Prometheus names them: the
-# cluster's and the metrics stack's own, then the gateway's, the database's
-# and the services'.
+# cluster's and the metrics stack's own, Loki's, then the gateway's, the
+# database's and the services'.
 JOBS="kubelet coredns kube-state-metrics node-exporter prometheus-operator lab-prometheus lab-alertmanager grafana
+  monitoring/loki
   gateway/traefik cnpg-system/cloudnative-pg app/postgres payments-sim orders worker api"
 # The Postgres instances: the orders-db Cluster in platform/data/orders-db.yaml.
 DB=orders-db

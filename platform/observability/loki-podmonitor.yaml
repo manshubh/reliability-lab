@@ -1,0 +1,33 @@
+# Prometheus scrapes Loki: its one pod, on its HTTP port (3100), at the
+# global 5 s. A plain PodMonitor rather than the chart's ServiceMonitor, like
+# the gateway's, so it reads without knowing the chart.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  # The chart's pod labels.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+      app.kubernetes.io/instance: loki
+      app.kubernetes.io/component: single-binary
+  podMetricsEndpoints:
+    - port: http-metrics
+      # Loki exposes about 3,000 series, two thirds of them histogram
+      # buckets for its query path, its internal gRPC calls and its ring,
+      # which the lab doesn't look at; as many as Grafana's, more than
+      # kube-state-metrics'. Keep about 170 (measured): what it receives
+      # (lines and bytes) and refuses, by reason; its ingester (streams in
+      # memory, chunks, flushes, the write-ahead log); its compactor and
+      # retention; requests by route and status, as counts and total time;
+      # its own warnings and errors by level; and its process (CPU, memory,
+      # goroutines). Its CPU and memory as a container come from cAdvisor.
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: loki_(build_info|internal_log_messages_total|request_duration_seconds_(count|sum)|distributor_(lines|bytes|structured_metadata_bytes)_received_total|discarded_(samples|bytes)_total|ingester_.+|compactor_.+|boltdb_shipper_retention_.+)|process_.+|go_(goroutines|memstats_heap_inuse_bytes)
+          action: keep
+        - sourceLabels: [__name__]
+          regex: .+_bucket
+          action: drop

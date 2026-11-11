@@ -60,6 +60,14 @@ releases:
     values:
       - observability/kube-prometheus-stack-values.yaml
 
+  # Logs: Loki, which keeps every pod's lines, in one process.
+  - name: loki
+    namespace: monitoring
+    chart: oci://ghcr.io/grafana-community/helm-charts/loki
+    version: 21.1.1
+    values:
+      - observability/loki-values.yaml
+
   # The database: the CloudNativePG operator, which runs Postgres from the
   # Cluster resources in platform/data/. Its CRDs come with it.
   - name: cloudnative-pg

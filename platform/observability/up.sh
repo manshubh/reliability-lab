@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Bring the lab's metrics stack to the desired state on the running cluster:
-# namespace monitoring, the Prometheus Operator's CRDs, then the
+# Bring the lab's metrics and logs to the desired state on the running
+# cluster: namespace monitoring, the Prometheus Operator's CRDs, the
 # kube-prometheus-stack chart (the operator, Prometheus, Alertmanager,
-# kube-state-metrics, node-exporter and Grafana). Each step changes only what
-# differs, so it is safe to run again at any time.
+# kube-state-metrics, node-exporter and Grafana), then Loki. Each step
+# changes only what differs, so it is safe to run again at any time.
 #
 # `make up` runs it after platform/cluster/up.sh and before
 # platform/gateway/up.sh. Each part's monitors (PodMonitor, ServiceMonitor)
@@ -64,6 +64,21 @@ install_stack() {
     --timeout="$PULL_TIMEOUT" prometheus/lab alertmanager/lab
 }
 
+# Loki, in one pod, and the PodMonitor that has Prometheus scrape it. The
+# wait allows for the image pull (PULL_TIMEOUT in common.sh); Loki reports
+# itself ready some 15 s after it starts.
+install_loki() {
+  helmfile --file "$ROOT/platform/helmfile.yaml" --selector name=loki apply
+  apply_files "$OBSERVABILITY_DIR/loki-podmonitor.yaml"
+  kubectl --context "$CONTEXT" --namespace monitoring rollout status statefulset/loki --timeout="$PULL_TIMEOUT"
+}
+
+# Loki's metrics are flowing when make up returns (see wait_for_scrape in
+# common.sh).
+wait_for_loki_scrape() {
+  wait_for_scrape monitoring/loki 1 platform/observability/loki-podmonitor.yaml
+}
+
 # The host port the cluster was really created with, which LAB_GRAFANA_PORT
 # may have changed.
 show_stack() {
@@ -80,5 +95,7 @@ step "apply the namespace" apply_namespace
 step "install the Prometheus CRDs" install_operator_crds
 step "create Grafana's password" create_grafana_password
 step "install the metrics stack" install_stack
+step "install Loki" install_loki
+step "wait for Prometheus to scrape it" wait_for_loki_scrape
 show_stack
 summary

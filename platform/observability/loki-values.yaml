@@ -1,0 +1,178 @@
+# Values for the Loki chart (release loki in platform/helmfile.yaml).
+#
+# The lab's logs. Every pod's lines are sent here over OTLP, by a collector
+# on each node, and kept outside every pod, so the last lines of a pod that
+# was killed can still be read once the pod is gone. One Loki, in one pod,
+# with its data on that pod's own disk: like Prometheus, it keeps what a run
+# and a day on a laptop need, and a run's evidence leaves the cluster
+# through its report. Each setting below is a choice made for the lab, and
+# says why; a few restate a default, so the choice is visible here.
+#
+# The chart refuses a value it doesn't know, so a misspelt key fails the
+# install instead of being ignored.
+
+# Every part of Loki in one process: the chart's default mode ("SingleBinary"
+# is its old name). The other modes run each part as its own workload and
+# need object storage; the lab's volume, well under 100 MB a day, needs
+# neither. The simple scalable mode's three workloads still default to 3
+# replicas each, and the chart refuses to run two modes at once. The one
+# process includes Loki's ruler, which stays idle: the lab's alerting rules
+# are Prometheus's.
+deploymentMode: Monolithic
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+
+loki:
+  image:
+    registry: docker.io
+    repository: grafana/loki
+    # The tag, then the digest of its multi-arch index, so the image can't
+    # change under the tag. Both go in tag: given a digest of its own, the
+    # chart drops the tag. To bump:
+    #   docker buildx imagetools inspect docker.io/grafana/loki:<tag>
+    tag: 3.7.9@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
+
+  # One tenant. With auth_enabled, every push and query must name its tenant
+  # in an X-Scope-OrgID header; the lab has one cluster and one team.
+  auth_enabled: false
+
+  # One Loki, so one copy of each stream.
+  commonConfig:
+    replication_factor: 1
+
+  # Chunks and index on the pod's own disk (singleBinary.persistence below).
+  storage:
+    type: filesystem
+
+  # The TSDB index with schema v13, which OTLP ingestion and structured
+  # metadata need. A schema applies from its date on; for a store created
+  # empty, any date in the past will do. A later change of schema is a new
+  # entry, from a date still to come.
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+
+  limits_config:
+    # Structured metadata: what a line carries besides its stream's labels,
+    # such as the pod's name or a trace ID. Loki 3 allows it by default; it
+    # is what keeps the index small (see distributor below).
+    allow_structured_metadata: true
+    # Keep a day. The compactor deletes what is older (compactor below).
+    retention_period: 24h
+
+  # Retention is the compactor's job: every 15 minutes it marks chunks older
+  # than retention_period, and deletes them 2 hours later. It also needs a
+  # store for delete requests, here the same filesystem. Loki has no
+  # size-based retention, unlike Prometheus: the emptyDir's sizeLimit
+  # (singleBinary.persistence below) is the only bound on its disk.
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+
+  # Which OTLP resource attributes become a stream's labels, the only part
+  # of a line that Loki indexes. Every other attribute becomes structured
+  # metadata: stored with the line, filtered on with `| k8s_pod_name="..."`,
+  # but not indexed. Loki's own list has 17 attributes, among them the
+  # pod's name, service.instance.id and the ReplicaSet's name, so every new
+  # pod and every rollout would start new streams. The lab indexes what
+  # stays put across restarts and rollouts: the service, the namespace, the
+  # container and the workload. Loki writes them with underscores:
+  # service_name, k8s_namespace_name and so on.
+  distributor:
+    otlp_config:
+      default_resource_attributes_as_index_labels:
+        - service.name
+        - k8s.namespace.name
+        - k8s.container.name
+        - k8s.deployment.name
+        - k8s.statefulset.name
+        - k8s.daemonset.name
+        - k8s.job.name
+
+  # The pattern ingester detects recurring line patterns for Grafana's Logs
+  # Drilldown. Off, as by default: it costs memory, and nothing uses it.
+  pattern_ingester:
+    enabled: false
+
+  # No calls home: the lab must behave the same with or without internet.
+  analytics:
+    reporting_enabled: false
+
+# Loki never calls the Kubernetes API (its parts find each other through
+# DNS), so its pod gets no API token.
+defaults:
+  automountServiceAccountToken: false
+
+singleBinary:
+  # One replica: Loki on a filesystem can't run more (the chart refuses).
+  replicas: 1
+  # The rules sidecar loads alerting rules from ConfigMaps. The lab's alerts
+  # are Prometheus rules; Loki evaluates none.
+  sidecar: false
+  # An emptyDir rather than the chart's 10 GiB PersistentVolumeClaim: logs
+  # live as long as the pod, like Prometheus's data. Measured: the lab sends
+  # about 1 KB a second (lines and their metadata), which Loki compresses
+  # about 9 to 1, some 10 MB of chunks a day, plus a write-ahead log of the
+  # last hour or two: 2 to 5 MB idle, 10 MB after eight minutes of 300
+  # requests a second, the last four with the services logging each one
+  # (30 KB a second). 1 GiB holds a whole day even at that rate. Loki can't
+  # bound its own disk (see compactor above): past the sizeLimit, the
+  # kubelet evicts the pod, and every log goes with it.
+  persistence:
+    enabled: false
+    dataVolumeParameters:
+      emptyDir:
+        sizeLimit: 1Gi
+  # Measured (the kubelet's working set and CPU use): idle, 95 MiB on
+  # average and up to 123 MiB, with 8m of CPU; up to 107 MiB and 33m during
+  # a fresh make up's burst of startup lines; up to 114 MiB and 34m under
+  # 300 requests a second through the gateway, with the services logging
+  # each request. The limit leaves room for queries over a day of logs,
+  # which hold chunks in memory. The chart sets GOMEMLIMIT to 85% of the
+  # limit and GOGC to 80 (defaults.goSettings), so Go collects garbage
+  # harder before the limit is reached. No CPU limit, as everywhere on the
+  # platform: throttling would delay ingestion and queries.
+  resources:
+    requests:
+      cpu: 20m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+# Without the sidecar, nothing in Loki reads ConfigMaps or Secrets. The
+# chart's default RBAC would still grant a ClusterRole that reads every
+# Secret in the cluster; namespaced RBAC with the sidecar off grants none.
+sidecar:
+  rules:
+    enabled: false
+rbac:
+  namespaced: true
+
+# Off: the nginx gateway in front of Loki (it routes requests between
+# Loki's parts and checks tenants; the lab has one part and one tenant), the
+# canary DaemonSet that pushes and queries test lines from every node, the
+# memcached caches for query results and chunks (the chunks cache alone
+# reserves 8 GiB by default), and the Helm test, which runs an image tagged
+# latest.
+gateway:
+  enabled: false
+lokiCanary:
+  enabled: false
+resultsCache:
+  enabled: false
+chunksCache:
+  enabled: false
+memcached:
+  enabled: false
+test:
+  enabled: false
