@@ -131,6 +131,38 @@ apply_files() {
   kubectl --context "$CONTEXT" apply --server-side --force-conflicts --field-manager="$FIELD_MANAGER" "${args[@]}"
 }
 
+# wait_for_crds CRD...: wait until each CustomResourceDefinition named is
+# established, that is, until the API server serves its kind, so that
+# objects of that kind can be created. Not `kubectl wait
+# --for=condition=Established`: for a moment after a CRD is created, its
+# status.conditions is null rather than a list, and kubectl wait then stops
+# with ".status.conditions accessor error" instead of waiting (a fresh make up
+# failed that way about once in eleven runs). Here a CRD that has no
+# conditions yet, or isn't found yet, is simply not established yet. One
+# kubectl call per CRD, because kubectl prints a single name's object and
+# several names' list in different shapes. A CRD is usually established
+# within a second of its creation; 60 s means something is wrong.
+wait_for_crds() {
+  local crd start=$SECONDS pending=("$@") still
+  # Ranging over a null list is no error in a Go template, unlike a jsonpath
+  # filter such as [?(@.type=="Established")].
+  local established='{{range .status.conditions}}{{if eq .type "Established"}}{{.status}}{{end}}{{end}}'
+  [ "$#" -gt 0 ] || die "wait_for_crds: no CRD named"
+  while :; do
+    still=()
+    for crd in "${pending[@]}"; do
+      [ "$(kubectl --context "$CONTEXT" get crd "$crd" --ignore-not-found \
+        --output go-template="$established" 2>/dev/null)" = True ] || still+=("$crd")
+    done
+    [ "${#still[@]}" -gt 0 ] || break
+    pending=("${still[@]}")
+    [ $((SECONDS - start)) -lt 60 ] ||
+      die "CRD(s) not established after 60 s: ${pending[*]}. Their status.conditions say why: kubectl --context $CONTEXT get crd ${pending[*]} --output yaml"
+    sleep 1
+  done
+  echo "    $# CRD(s) established"
+}
+
 # wait_for_scrape JOB COUNT MONITOR: wait until Prometheus scrapes COUNT
 # targets of JOB, and all of them successfully. A new PodMonitor takes a
 # while to reach Prometheus: the operator rewrites Prometheus's configuration

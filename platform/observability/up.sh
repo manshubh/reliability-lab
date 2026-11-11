@@ -25,13 +25,17 @@ apply_namespace() {
 # Helm would install once and never upgrade (see platform/helmfile.yaml).
 # The CRDs carry helm.sh/resource-policy: keep, so uninstalling the release
 # leaves them, and every monitor and rule, in place. The release holds only
-# CRDs, so the wait covers every object in it: the chart's Prometheus,
+# CRDs, so the wait covers every object in it, named from the release's
+# manifest (a client-side dry run only parses it): the chart's Prometheus,
 # Alertmanager and monitors can only be created once their kinds are served.
 install_operator_crds() {
+  local crds
   helmfile --file "$ROOT/platform/helmfile.yaml" --selector name=prometheus-operator-crds apply
-  helm --kube-context "$CONTEXT" --namespace monitoring get manifest prometheus-operator-crds |
-    kubectl --context "$CONTEXT" wait --for=condition=Established --timeout=60s --filename - >/dev/null
-  echo "    every CRD in the release is established"
+  crds=$(helm --kube-context "$CONTEXT" --namespace monitoring get manifest prometheus-operator-crds |
+    kubectl --context "$CONTEXT" create --dry-run=client --output name --filename - | sed 's|.*/||')
+  # One CRD name per word.
+  # shellcheck disable=SC2086
+  wait_for_crds $crds
 }
 
 # Grafana's admin password, made once per cluster and kept in a Secret that

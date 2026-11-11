@@ -39,9 +39,8 @@ install_gateway_api() {
     "$file" "$GATEWAY_API_SHA256" gateway_api_sha256
   apply_files "$file"
   # Gateways and routes can only be created once these are established.
-  kubectl --context "$CONTEXT" wait --for=condition=Established --timeout=60s \
-    crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io \
-    crd/httproutes.gateway.networking.k8s.io >/dev/null
+  wait_for_crds gatewayclasses.gateway.networking.k8s.io gateways.gateway.networking.k8s.io \
+    httproutes.gateway.networking.k8s.io
 }
 
 # The gateway namespace, our GatewayClass, the lab Gateway and the
