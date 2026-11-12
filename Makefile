@@ -181,11 +181,14 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 # The gateway's checks follow: each journey's route reaches api. Then the
 # app's: each service, and each journey as a user takes it, an order placed
 # and completed. Their requests are the fresh traffic that the metrics
-# checks, last, look for in Prometheus, counted from this time on.
+# checks look for in Prometheus, counted from this time on. The logs'
+# checks come last: they delete a worker pod, then look for its last line
+# in Loki once the pod is gone, and wait for its replacement.
 # Each part runs only if the one before passed.
-smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, then that the metrics saw them
+smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, what the metrics saw, and that a deleted pod's logs outlive it
 	@since=$$(date +%s) && platform/data/smoke.sh && platform/gateway/smoke.sh && \
-		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh
+		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh && \
+		platform/observability/logs-smoke.sh
 
 .PHONY: images
 images: | require-tools ## Build the service images and push them to the lab's registry

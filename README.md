@@ -2,7 +2,7 @@
 
 A small production-like system that breaks itself on purpose, recovers, and publishes what happened.
 
-> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics, its database and the services behind the gateway work. This README grows as each part lands.
+> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics and logs, its database and the services behind the gateway work. This README grows as each part lands.
 
 ## What it will do
 
@@ -69,12 +69,12 @@ make pr      # run the same checks as a pull request
 
 `make pr` needs Docker running too: the Go tests that use Postgres run it in a container (see [The app](#the-app)).
 
-To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the gateway, Postgres and the app's services):
+To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the logs, the gateway, Postgres and the app's services):
 
 ```sh
 make up                                            # create it, or repair it; safe to run again
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
-make smoke                                         # check every user journey, the database, the app, and what the metrics saw
+make smoke                                         # check every user journey, the database, the app, what the metrics saw, and the logs
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
@@ -114,6 +114,43 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 - **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
 - **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. `make smoke` checks that no alert fires and no alerting rule is loaded.
 - **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
+
+## Logs
+
+`kubectl logs` reads a container's log file on its node, so a pod's logs go with the pod: once a rollout, a drain or an experiment has deleted it, they are gone, which is just when an incident needs them. So every pod's lines are copied, as they are written, to [Loki](https://grafana.com/oss/loki/), in namespace `monitoring`, and Grafana queries them there. The files are in `platform/observability/`.
+
+- **What is collected.** Every container's stdout and stderr, on all four nodes, the control plane's included: the services, Postgres, the gateway, the metrics stack, Kubernetes' own components. The one exception is the collector's own logs. An [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) on each node (a DaemonSet) reads the log files the kubelet writes under `/var/log/pods`, adds what Kubernetes knows about each pod, and sends the lines to Loki over OTLP. It reads each new file from its start, so a fresh cluster's first lines arrive too, and it keeps its place in each file on the node, so a restarted collector carries on where the last one stopped and reads no line twice. While Loki is away, it keeps what it has read in memory and retries until Loki is back, then reads on from the files. A collector that stops normally sends what it has queued first; one that is killed outright loses the lines it had queued but not yet sent.
+- **How lines are found.** Loki indexes only a few labels per stream, chosen so streams outlive pods: `service_name`, `k8s_namespace_name`, `k8s_container_name` and the workload (`k8s_deployment_name`, `k8s_statefulset_name`, `k8s_daemonset_name`, `k8s_job_name`). Everything that changes with each pod is stored with each line as structured metadata instead: `k8s_pod_name`, `k8s_pod_uid`, `k8s_node_name`, the container's restart count, the stream (stdout or stderr). Select a stream with labels, then filter on metadata with `| name="value"`, no parsing needed. The control plane's static pods (etcd, the API server, the scheduler, the controller manager) are the exception: the kubelet names their log directories after their manifests, not after the pods the API server shows, so the collector can't match them, and their lines carry no node or workload.
+- **The services' lines.** The services write JSON lines. The collector reads each one's `level` into the line's severity (`severity_text`, and Loki's `detected_level`), and its `trace_id` and `span_id` into the line's trace context, which Loki stores as metadata too. The line itself stays exactly as written. Other components' lines aren't parsed; Loki still finds a level in most of them.
+- **For a day.** Loki keeps 24 hours, and deletes older lines. Like Prometheus's data, its data lives in its pod, on an `emptyDir` limited to 1 GiB: when the Loki pod goes, every log goes with it. The lab sends Loki about 1 KB a second, which it stores in some 10 MB a day; Loki has no limit by size, so the volume's limit is the backstop.
+- **One Loki.** Loki runs as one process, in one pod, with one tenant. Its gateway, caches, canary and anonymous usage reports are off.
+- **When `make up` returns.** Its log steps wait until Loki has lines from every node written since the wait began, not only until the pods are ready, and until Prometheus scrapes Loki and every collector.
+- **Its metrics.** Prometheus scrapes Loki (what it receives and refuses, its streams, its storage) and each collector (lines read, sent and failed, its queue).
+- **What `make smoke` checks.** Loki is ready and Grafana's Loki data source works; the stream labels are as above, never the pod or the node; every node sent lines in the last 5 minutes. Then the point of it all: it deletes one of the two worker pods, as a rollout would, waits until the pod is gone and `kubectl logs` can no longer read it, and finds the pod's last line, `shutdown: stopped`, in Loki by the pod's name. Every JSON line the services wrote in the last 10 minutes has a severity. Last, it waits until the worker has both replicas ready again, and scraped.
+
+To read a deleted pod's logs, open Grafana's Explore (<http://localhost:3000/explore>), pick the Loki data source, and query, for example:
+
+```logql
+{service_name="worker"} | k8s_pod_name="worker-7b84d754fd-2kg27"
+```
+
+The pod's name is in the metadata of any of its lines: `{service_name="worker"}` alone shows each line's pod. A few more:
+
+```logql
+{k8s_namespace_name="app"} | severity_text="ERROR"                          # the services' errors, without parsing a line
+{k8s_namespace_name="app"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"    # one request's lines, across every service
+{k8s_namespace_name="app", k8s_container_name="postgres"} |= "checkpoint"   # Postgres's lines with a word in them
+sum by (k8s_node_name) (count_over_time({k8s_namespace_name=~".+"}[5m]))     # lines per node
+```
+
+The services log each request at the `debug` level only. To see a request's lines, raise one service's level and, once its new pods serve (the old ones keep serving for a few seconds as they stop), send the request with a trace of your choosing:
+
+```sh
+kubectl --context kind-lab --namespace app set env deployment/orders LOG_LEVEL=debug
+curl -i -X POST localhost:8080/orders -H 'Idempotency-Key: try-2' -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' -d '{"item_id": 7, "quantity": 1}'
+```
+
+then query `{k8s_namespace_name="app"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"`. `make up` doesn't put the level back: the manifests don't set `LOG_LEVEL`, so there is no value of theirs to restore. Remove the variable instead, and the service is back to its default, `info`: `kubectl --context kind-lab --namespace app set env deployment/orders LOG_LEVEL-`.
 
 ## The database
 

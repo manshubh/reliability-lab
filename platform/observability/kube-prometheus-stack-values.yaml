@@ -292,7 +292,7 @@ grafana:
   testFramework:
     enabled: false
   # The data sources come from this file (datasources, below). The chart can
-  # also load them from ConfigMaps through a second sidecar, but these two
+  # also load them from ConfigMaps through a second sidecar, but these three
   # never change, and a sidecar costs memory.
   sidecar:
     datasources:
@@ -336,6 +336,13 @@ grafana:
           access: proxy
           jsonData:
             implementation: prometheus
+        # Every pod's logs (platform/observability/loki-values.yaml). Lines
+        # carry a trace_id, but there is no trace backend to link it to yet.
+        - name: Loki
+          type: loki
+          uid: loki
+          url: http://loki.monitoring:3100
+          access: proxy
   grafana.ini:
     # No calls home: the lab must behave the same with or without internet.
     analytics:
