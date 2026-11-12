@@ -2,8 +2,10 @@
 # Bring the lab's metrics and logs to the desired state on the running
 # cluster: namespace monitoring, the Prometheus Operator's CRDs, the
 # kube-prometheus-stack chart (the operator, Prometheus, Alertmanager,
-# kube-state-metrics, node-exporter and Grafana), then Loki. Each step
-# changes only what differs, so it is safe to run again at any time.
+# kube-state-metrics, node-exporter and Grafana), Loki, and the
+# OpenTelemetry Collector on every node, which sends every pod's logs to
+# Loki. Each step changes only what differs, so it is safe to run again at
+# any time.
 #
 # `make up` runs it after platform/cluster/up.sh and before
 # platform/gateway/up.sh. Each part's monitors (PodMonitor, ServiceMonitor)
@@ -73,10 +75,52 @@ install_loki() {
   kubectl --context "$CONTEXT" --namespace monitoring rollout status statefulset/loki --timeout="$PULL_TIMEOUT"
 }
 
-# Loki's metrics are flowing when make up returns (see wait_for_scrape in
-# common.sh).
-wait_for_loki_scrape() {
+# The collector, one pod per node, and the PodMonitor that scrapes each.
+install_collector() {
+  helmfile --file "$ROOT/platform/helmfile.yaml" --selector name=otel-collector apply
+  apply_files "$OBSERVABILITY_DIR/otel-collector-podmonitor.yaml"
+  kubectl --context "$CONTEXT" --namespace monitoring rollout status daemonset/otel-collector-agent \
+    --timeout="$PULL_TIMEOUT"
+}
+
+# Ready pods don't prove that logs reach Loki, so wait until Loki has lines
+# from every node written since this step began: proof that they flow now,
+# where older lines would only prove that they once did. The CNI agent
+# (kindnet) alone writes a line every few seconds on each node. The node is
+# a line's structured metadata, not a label, and a LogQL metric query can
+# still group by it; its range reaches back to the step's start, less a few
+# seconds for any difference between this machine's clock and the nodes'.
+# The query goes through the API server's proxy, so no port-forward.
+wait_for_logs() {
+  local nodes node query answer missing start=$SECONDS
+  nodes=$(kubectl --context "$CONTEXT" get nodes --output jsonpath='{.items[*].metadata.name}')
+  while :; do
+    # sum by (k8s_node_name) (count_over_time({k8s_namespace_name=~".+"}[<n>s]))
+    query="sum%20by%20(k8s_node_name)%20(count_over_time(%7Bk8s_namespace_name%3D~%22.%2B%22%7D%5B$((SECONDS - start + 5))s%5D))"
+    answer=$(kubectl --context "$CONTEXT" get --raw \
+      "/api/v1/namespaces/monitoring/services/loki:http-metrics/proxy/loki/api/v1/query?query=$query" \
+      2>/dev/null) || answer=""
+    missing=""
+    for node in $nodes; do
+      grep -q "\"k8s_node_name\":\"$node\"" <<<"$answer" || missing="$missing $node"
+    done
+    [ -n "$missing" ] || break
+    [ $((SECONDS - start)) -lt 120 ] ||
+      die "Loki has had no new lines from:$missing for 2 minutes. Check the collector's pods on those nodes, and their logs: kubectl --context $CONTEXT --namespace monitoring get pods --selector app.kubernetes.io/name=opentelemetry-collector --output wide"
+    sleep 2
+  done
+  echo "    Loki has new lines from every node: ${nodes// /, }"
+}
+
+# Last, so that these waits overlap the rest: a new monitor takes a minute
+# or so to reach Prometheus (see wait_for_scrape in common.sh). Loki has one
+# pod; the collector one per node.
+wait_for_scrapes() {
+  local collectors
   wait_for_scrape monitoring/loki 1 platform/observability/loki-podmonitor.yaml
+  collectors=$(kubectl --context "$CONTEXT" --namespace monitoring get daemonset otel-collector-agent \
+    --output jsonpath='{.status.desiredNumberScheduled}')
+  wait_for_scrape monitoring/otel-collector "$collectors" platform/observability/otel-collector-podmonitor.yaml
 }
 
 # The host port the cluster was really created with, which LAB_GRAFANA_PORT
@@ -96,6 +140,8 @@ step "install the Prometheus CRDs" install_operator_crds
 step "create Grafana's password" create_grafana_password
 step "install the metrics stack" install_stack
 step "install Loki" install_loki
-step "wait for Prometheus to scrape it" wait_for_loki_scrape
+step "install the collector" install_collector
+step "wait for every node's logs" wait_for_logs
+step "wait for Prometheus's scrapes" wait_for_scrapes
 show_stack
 summary

@@ -68,6 +68,15 @@ releases:
     values:
       - observability/loki-values.yaml
 
+  # The OpenTelemetry Collector on every node, which reads every pod's logs
+  # and sends them to Loki.
+  - name: otel-collector
+    namespace: monitoring
+    chart: oci://ghcr.io/open-telemetry/opentelemetry-helm-charts/opentelemetry-collector
+    version: 0.178.2
+    values:
+      - observability/otel-collector-values.yaml
+
   # The database: the CloudNativePG operator, which runs Postgres from the
   # Cluster resources in platform/data/. Its CRDs come with it.
   - name: cloudnative-pg

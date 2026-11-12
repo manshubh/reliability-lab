@@ -1,0 +1,306 @@
+# Values for the OpenTelemetry Collector chart (release otel-collector in
+# platform/helmfile.yaml).
+#
+# One collector on every node, control plane included, reads the log file
+# of every container on its node, adds what Kubernetes knows about the pod,
+# and sends the lines to Loki over OTLP. The file outlives the container
+# for a while; the copy in Loki outlives the pod. Each setting below is a
+# choice made for the lab, and says why; a few restate a default, so the
+# choice is visible here.
+#
+# None of the chart's presets: the logs one starts reading each file at its
+# end, so lines written before the collector started are never read, and
+# mounts /var/lib/docker/containers, which containerd doesn't use; the
+# Kubernetes one adds 17 attributes. The receiver, the processors, the
+# exporter and the permissions are written out below instead, each with its
+# reason.
+
+# Short names: the DaemonSet is otel-collector-agent, and so are its pods.
+fullnameOverride: otel-collector
+mode: daemonset
+
+image:
+  # The Kubernetes distribution: the collector's own components plus those
+  # made for Kubernetes, such as the file_log receiver and the
+  # k8s_attributes processor. The tag, then the digest of its multi-arch
+  # index, so the image can't change under the tag. Both go in tag: given a
+  # digest of its own, the chart drops the tag. To bump:
+  #   docker buildx imagetools inspect <repository>:<tag>
+  repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s
+  tag: 0.165.0@sha256:ce55d0a38923c83120e4ba613fbdf446786652d2ce9f29d1cd7879e5d869829f
+# That distribution's binary.
+command:
+  name: otelcol-k8s
+
+# The whole configuration. alternateConfig replaces the chart's default
+# (OTLP, Jaeger and Zipkin receivers, a debug exporter, a batch processor,
+# and pipelines for traces and metrics) instead of merging into it.
+alternateConfig:
+  extensions:
+    # The chart's liveness and readiness probes ask this on port 13133.
+    health_check:
+      endpoint: ${env:MY_POD_IP}:13133
+    # Where the receiver keeps its place in each file, on the node
+    # (/var/lib/otelcol, a hostPath below), so that a restarted or replaced
+    # collector carries on where the last one stopped, reading no line
+    # twice. The place moves on once a line is queued for Loki, and the
+    # queue is in memory: a collector that stops normally (a rollout, a
+    # deleted pod) sends its queue first and loses nothing, but one killed
+    # outright loses the lines it had queued and not yet sent. Measured:
+    # none lost or repeated across a deleted pod; a minute of one node's
+    # lines lost when its collector was killed while Loki was away.
+    file_storage:
+      directory: /var/lib/otelcol
+
+  receivers:
+    file_log:
+      # Every container's log, as the kubelet writes it:
+      # /var/log/pods/<namespace>_<pod>_<pod uid>/<container>/<restarts>.log
+      include:
+        - /var/log/pods/*/*/*.log
+      # Except the collector's own. Its lines about failing to reach Loki
+      # would be more lines to send to Loki.
+      exclude:
+        - /var/log/pods/monitoring_otel-collector-agent-*/*/*.log
+      # A file met for the first time is read from its start, so the lines
+      # a pod wrote before the collector came up (a fresh cluster's first
+      # minutes) arrive too. Files it has met before carry on from the
+      # place kept in file_storage.
+      start_at: beginning
+      storage: file_storage
+      # The container operator below reads the pod and container from the
+      # path, then the path is dropped: it would be one more field on
+      # every line, and adds nothing to what the path gave.
+      include_file_path: true
+      include_file_name: false
+      # When the pipeline refuses lines (the memory limiter, or a full
+      # queue while Loki is away), pause reading and send them again, for
+      # as long as it takes (max_elapsed_time 0), rather than drop them
+      # after the default 5 minutes. The lines wait in the file meanwhile.
+      retry_on_failure:
+        enabled: true
+        max_elapsed_time: 0
+      operators:
+        # The CRI format: "<time> <stream> <P|F> <line>". It joins the parts
+        # of a line the runtime split (P), takes the time and the stream,
+        # and sets the namespace, pod name, pod UID, container and restart
+        # count from the path.
+        - type: container
+        - type: remove
+          field: attributes["log.file.path"]
+        # P or F, the CRI's partial-line tag, meaningless once joined.
+        - type: remove
+          field: attributes["logtag"]
+        # The services' JSON lines (app/internal/telemetry: Go's log/slog,
+        # each line starting with {"time":) carry a level, and the trace and
+        # span of the request they belong to. Parse them only to set the
+        # record's severity and its trace context, which Loki stores as
+        # structured metadata (severity_text, trace_id, span_id), so a query
+        # can filter on them without parsing a line. The body stays the line
+        # exactly as written: the fields are parsed into a scratch attribute,
+        # removed straight after, or every field would become metadata too.
+        # Every other line (Postgres, Grafana, Kubernetes' own...) passes
+        # untouched; Loki still finds a level in most of them itself
+        # (detected_level).
+        - type: json_parser
+          if: 'resource["k8s.namespace.name"] == "app" and body startsWith "{\"time\":"'
+          parse_to: attributes["line"]
+          severity:
+            parse_from: attributes["line"]["level"]
+          trace:
+            trace_id:
+              parse_from: attributes["line"]["trace_id"]
+            span_id:
+              parse_from: attributes["line"]["span_id"]
+        - type: remove
+          if: 'attributes["line"] != nil'
+          field: attributes["line"]
+
+  processors:
+    # First in the pipeline, so it can refuse lines before they take more
+    # memory. Percentages of the container's memory limit (resources
+    # below): from 55% (80 - 25), it refuses new lines, which the receiver
+    # retries; at 80%, it forces a garbage collection. GOMEMLIMIT, which
+    # the chart sets to 80% of the limit (useGOMEMLIMIT), has Go collect
+    # harder as the heap approaches the same mark.
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 80
+      spike_limit_percentage: 25
+    # What Kubernetes knows about each line's pod, from the API server.
+    k8s_attributes:
+      # Only this node's pods: each collector watches the pods it reads.
+      # The chart sets OTEL_K8S_NODE_NAME to the node's name.
+      filter:
+        node_from_env_var: OTEL_K8S_NODE_NAME
+      # Which pod a line comes from: the one with the UID the container
+      # operator read from the file's path. The control plane's static pods
+      # (etcd, the API server, the scheduler, the controller manager) match
+      # none: the kubelet names their directories after a hash of their
+      # manifest, not the UID the API server shows for them. Their lines
+      # carry no node (it can only be the control plane), and Loki names
+      # their service after the container.
+      pod_association:
+        - sources:
+            - from: resource_attribute
+              name: k8s.pod.uid
+      extract:
+        metadata:
+          # The service, by OpenTelemetry's rules: the pod's
+          # app.kubernetes.io/instance label, else its
+          # app.kubernetes.io/name label, else its workload's name. The
+          # services get api, orders, worker...; orders-db gets orders-db;
+          # pods installed by Helm get their release's name
+          # (kube-prometheus-stack for Grafana, node-exporter and the
+          # rest).
+          - service.name
+          # The workload, whichever kind owns the pod: an index label in
+          # Loki, which outlives the pods and rollouts.
+          - k8s.deployment.name
+          - k8s.statefulset.name
+          - k8s.daemonset.name
+          - k8s.job.name
+          # The node, as structured metadata: which node a line came from.
+          - k8s.node.name
+
+  exporters:
+    # Loki's OTLP endpoint; the exporter appends /v1/logs.
+    otlp_http:
+      endpoint: http://loki.monitoring:3100/otlp
+      # Batching in the exporter, with its defaults (a batch goes once it
+      # holds 8,192 lines, or 200 ms after it started), rather than in the
+      # batch processor, which is deprecated. The queue holds batches in
+      # memory while Loki is slow or away, up to 1,000 of them; once it is
+      # full, the receiver above stops reading and waits.
+      sending_queue:
+        batch: {}
+      # A failed send is tried again until Loki takes it (max_elapsed_time
+      # 0): by default the batch would be dropped after 5 minutes, although
+      # Loki may just be restarting. A batch Loki refuses for good (HTTP
+      # 400, such as a line over its 256 KB limit) is not tried again, so it
+      # can't block the queue. Measured: with Loki away for 7 minutes and
+      # one node's queue full for the last 4, no line was lost.
+      retry_on_failure:
+        enabled: true
+        max_elapsed_time: 0
+
+  service:
+    extensions:
+      - health_check
+      - file_storage
+    # The collector's own metrics, for Prometheus, on port 8888: lines
+    # accepted and refused, sent and failed, the queue's size and capacity.
+    telemetry:
+      metrics:
+        readers:
+          - pull:
+              exporter:
+                prometheus:
+                  host: ${env:MY_POD_IP}
+                  port: 8888
+    pipelines:
+      logs:
+        receivers:
+          - file_log
+        processors:
+          - memory_limiter
+          - k8s_attributes
+        exporters:
+          - otlp_http
+
+# No telemetry comes in yet: every receiver port is off. Only the metrics
+# port stays, for the PodMonitor (otel-collector-podmonitor.yaml).
+ports:
+  otlp:
+    enabled: false
+  otlp-http:
+    enabled: false
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+
+# k8s_attributes lists and watches pods, only its node's, and nothing else:
+# the workload's name comes from the pod's owner reference (a Deployment's
+# from its ReplicaSet's name, less the pod-template-hash), so no ReplicaSet
+# is read. watch alone worked on this cluster, whose API server streams an
+# informer's initial list over its watch; list stays for an informer that
+# falls back to a plain list.
+clusterRole:
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: [pods]
+      verbs: [list, watch]
+
+# Every node, the control plane too: its pods (the API server, etcd, the
+# scheduler...) log there.
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+# The kubelet writes the log files as root, mode 0640, in directories of
+# mode 0750, so only root can read them. The collector runs as root, but
+# with every capability dropped: it reads what root owns, as the files'
+# own permissions allow, and can't override permissions, change ownership
+# or anything else a capability grants. Its root filesystem is read-only,
+# it can't gain privileges, and the runtime's default seccomp profile
+# applies. Namespace monitoring allows this
+# (platform/observability/namespace.yaml).
+podSecurityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# The node's log files, read-only, and the one directory it writes: its
+# place in each file.
+extraVolumes:
+  - name: varlogpods
+    hostPath:
+      path: /var/log/pods
+      type: Directory
+  - name: varlibotelcol
+    hostPath:
+      path: /var/lib/otelcol
+      type: DirectoryOrCreate
+extraVolumeMounts:
+  - name: varlogpods
+    mountPath: /var/log/pods
+    readOnly: true
+  - name: varlibotelcol
+    mountPath: /var/lib/otelcol
+
+# Measured per node (the kubelet's working set and CPU use): idle, 8 to 9m
+# of CPU and 54 to 59 MiB on average, up to 71 MiB; up to 74 MiB and 25 to
+# 44m during a fresh make up's burst of startup lines (ten runs); at most
+# 73 MiB and 23m under 300 requests a second with the services logging
+# each request, and while Loki was away for seven minutes, with one node's
+# queue full (1,000 batches); 11m reading 80 lines a second. Go's heap
+# stayed under 43 MiB. The limit leaves room for the exporter's queue to
+# grow while Loki is away; the memory limiter (see processors above)
+# refuses lines from 105 MiB of heap (55% of the limit). No CPU limit, as
+# everywhere on the platform: throttling would only delay lines.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 192Mi

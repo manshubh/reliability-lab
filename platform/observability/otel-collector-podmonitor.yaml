@@ -1,0 +1,23 @@
+# Prometheus scrapes the OpenTelemetry Collector on every node: each pod on
+# its own, on its metrics port (8888), at the global 5 s. Each collector
+# reports what passed through it: log records accepted and refused by its
+# receiver (otelcol_receiver_accepted_log_records,
+# otelcol_receiver_refused_log_records), sent to Loki and failed
+# (otelcol_exporter_sent_log_records, otelcol_exporter_send_failed_log_records),
+# and its queue's size and capacity (otelcol_exporter_queue_size,
+# otelcol_exporter_queue_capacity). A plain PodMonitor rather than the
+# chart's, like Loki's, so it reads without knowing the chart.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: otel-collector
+  namespace: monitoring
+spec:
+  # The chart's pod labels.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+      app.kubernetes.io/instance: otel-collector
+      component: agent-collector
+  podMetricsEndpoints:
+    - port: metrics

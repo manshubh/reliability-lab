@@ -1,7 +1,21 @@
-# The metrics stack's namespace. make up applies it before installing the
-# chart, as helmfile is told never to create namespaces (see
+# The namespace of the metrics and logs. make up applies it before
+# installing the charts, as helmfile is told never to create namespaces (see
 # platform/helmfile.yaml).
+#
+# Pod Security admission enforces the "privileged" level here, which
+# allows anything: two parts of this namespace need the node itself.
+# node-exporter shares the node's network and process namespaces and reads
+# its /proc and /sys, and the OpenTelemetry Collector reads the pods' log
+# files from the node (hostPath volumes) as root. Without a label, a
+# namespace is privileged anyway; the label says so on purpose, so that it
+# reads as a decision, not an omission. Every other pod here (Prometheus,
+# Alertmanager, Grafana, Loki...) would pass the "restricted" level, as
+# namespace app enforces it. The version is pinned with the cluster's
+# (kind_node_image in platform/versions.yaml).
 apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: v1.36
