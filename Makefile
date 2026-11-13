@@ -92,8 +92,8 @@ require-helm-diff: | require-tools
 
 ##@ Checks (each linter also runs alone, for example `make lint-go`)
 
-.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes
-lint: lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes ## Run every linter
+.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes
+lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes ## Run every linter
 
 lint-yaml:
 	@$(call on_files,yamllint,'*.yml' '*.yaml',uv run --project tools --locked yamllint --strict)
@@ -107,6 +107,19 @@ lint-links:
 
 lint-shell:
 	@$(call on_files,shellcheck,'*.sh',shellcheck)
+
+# A script with a #! line is run by its path, so it must be executable. One
+# without it is only sourced (platform/cluster/common.sh), so it must not be.
+# Git records the bit: a script committed without it fails in every clone with
+# "Permission denied", and shellcheck reads only what is inside the file.
+lint-executable:
+	@bad=0; for f in $$($(call repo_files,'*.sh')); do \
+		if head -n 1 "$$f" | grep -q '^#!'; then \
+			if [ ! -x "$$f" ]; then echo "$$f has a #! line but isn't executable. Run: chmod +x $$f" >&2; bad=1; fi; \
+		elif [ -x "$$f" ]; then \
+			echo "$$f is executable but has no #! line. Add one, or run: chmod -x $$f" >&2; bad=1; \
+		fi; \
+	done; exit $$bad
 
 lint-workflows:
 	actionlint
