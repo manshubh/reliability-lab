@@ -44,6 +44,7 @@ type processOrder struct {
 	pool     *pgxpool.Pool
 	payments *payments
 	metrics  *metrics
+	failures *chargeFailures
 	log      *slog.Logger
 }
 
@@ -70,9 +71,7 @@ func (w *processOrder) Work(ctx context.Context, job *river.Job[orderjobs.Proces
 
 	chargeID, err := w.payments.charge(ctx, id, amountCents)
 	if err != nil {
-		// At debug only: an outage fails every attempt, and River counts
-		// them and keeps each error in the job's row (see riverLogger).
-		w.log.DebugContext(ctx, "charge failed", "order_id", id.String(), "attempt", job.Attempt, "error", err.Error())
+		w.failures.record(ctx, id, job.Attempt, err)
 		return fmt.Errorf("charge order %s: %w", id, err)
 	}
 

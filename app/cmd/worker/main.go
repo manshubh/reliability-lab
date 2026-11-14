@@ -73,6 +73,7 @@ func run() int {
 		pool:     pool,
 		payments: newPayments(settings, telemetry.NewClientMetrics(reg)),
 		metrics:  m,
+		failures: &chargeFailures{log: log},
 		log:      log,
 	}
 	jobs, err := newJobs(pool, jobConfig(settings, riverLogger(log, level), worker), m, log, settings.stopTimeout())

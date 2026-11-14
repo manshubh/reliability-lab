@@ -84,7 +84,7 @@ func newWorker(t *testing.T, paymentsURL string, vars map[string]string) *testWo
 	reg := prometheus.NewRegistry()
 	m := newMetrics(reg)
 	log := slog.New(slog.DiscardHandler)
-	w := &processOrder{pool: pool, payments: newPayments(s, telemetry.NewClientMetrics(reg)), metrics: m, log: log}
+	w := &processOrder{pool: pool, payments: newPayments(s, telemetry.NewClientMetrics(reg)), metrics: m, failures: &chargeFailures{log: log}, log: log}
 	cfg := jobConfig(s, log, w)
 	// Starts River's maintenance at once, rather than staggered over a few
 	// seconds as in production.
@@ -422,6 +422,8 @@ func TestAFailedChargeLeavesTheOrderPending(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorker(t, tt.url, map[string]string{"CHARGE_TIMEOUT": "100ms"})
+			var logged strings.Builder
+			w.worker.failures = &chargeFailures{log: slog.New(slog.NewTextHandler(&logged, nil))}
 			id, jobID := w.placeOrder(t, 100)
 			began := time.Now()
 			err := w.work(w.running(t, jobID))
@@ -436,6 +438,9 @@ func TestAFailedChargeLeavesTheOrderPending(t *testing.T) {
 			}
 			if n := w.completions(t); n != 0 {
 				t.Errorf("order_completion_seconds observed %d orders, want none", n)
+			}
+			if got := logged.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, tt.want) || !strings.Contains(got, id.String()) {
+				t.Errorf("logged %q, want a warning with the order and %q", got, tt.want)
 			}
 		})
 	}
