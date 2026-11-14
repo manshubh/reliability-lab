@@ -79,32 +79,43 @@ scalar() {
 # job and instance labels that name it. A job with no target at all has
 # nothing to be down (its monitor selects nothing, or its pods are gone), so
 # each job the lab expects is checked for targets too.
+#
+# A pod that a rollout has just replaced stops answering a few seconds before
+# it is gone, and is a target that is down until then. So a target that is
+# down gets a while to come back or to go.
 check_targets() {
-  local up job targets down target
-  if ! up=$(prometheus "/federate?match%5B%5D=$(urlencode 'up')"); then
-    fail "couldn't read the targets' up series"
-    return
-  fi
+  local up job targets down target start=$SECONDS
+  while true; do
+    if ! up=$(prometheus "/federate?match%5B%5D=$(urlencode 'up')"); then
+      fail "couldn't read the targets' up series"
+      return
+    fi
+    down=$(awk '/^up\{/ && $2 == 0 { print $1 }' <<<"$up" |
+      sed 's/.*instance="\([^"]*\)".*job="\([^"]*\)".*/\2 at \1/')
+    if [ -z "$down" ] || [ $((SECONDS - start)) -ge "$DEADLINE_SECONDS" ]; then break; fi
+    sleep 2
+  done
   for job in $JOBS; do
     targets=$({ grep "^up{.*job=\"$job\"" || true; } <<<"$up" | wc -l | tr -d ' ')
     [ "$targets" -gt 0 ] || fail "$job: Prometheus has no target for this job"
   done
-  down=$(awk '/^up\{/ && $2 == 0 { print $1 }' <<<"$up" |
-    sed 's/.*instance="\([^"]*\)".*job="\([^"]*\)".*/\2 at \1/')
   if [ -z "$down" ]; then
     pass "every target is up ($({ grep '^up{' || true; } <<<"$up" | wc -l | tr -d ' ') of them)"
     return
   fi
   while read -r target; do
-    fail "target down: $target"
+    fail "target still down after ${DEADLINE_SECONDS}s: $target"
   done <<<"$down"
 }
 
 # counted SERIES: how much the counters matching SERIES grew since SINCE,
 # added up across pods and labels. A series that only appeared after SINCE
-# counts from zero.
+# counts from zero. The growth is each series' own, added up afterwards:
+# right after a rollout, the replaced pods' counters are still there at SINCE
+# but gone now, and subtracting one total from the other would take what they
+# had counted away from what the new pods did.
 counted() {
-  scalar "sum($1) - (sum($1 @ $SINCE) or vector(0))"
+  scalar "sum(clamp_min($1 - $1 @ $SINCE, 0) or $1)"
 }
 
 # seen SERIES: how much SERIES grew since SINCE, waiting for it to grow at
