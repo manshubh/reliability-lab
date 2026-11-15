@@ -52,6 +52,11 @@ spec:
             - name: http
               containerPort: 8080
           env:
+            # The default, written down so that `make up` puts it back after
+            # someone has raised it by hand: a variable the manifest doesn't
+            # name, it leaves alone.
+            - name: LOG_LEVEL
+              value: info
             # Written by the operator: postgresql://orders:...@orders-db-rw.app:5432/orders
             - name: DATABASE_URL
               valueFrom:

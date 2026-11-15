@@ -150,7 +150,7 @@ kubectl --context kind-lab --namespace app set env deployment/orders LOG_LEVEL=d
 curl -i -X POST localhost:8080/orders -H 'Idempotency-Key: try-2' -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' -d '{"item_id": 7, "quantity": 1}'
 ```
 
-then query `{k8s_namespace_name="app"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"`. `make up` doesn't put the level back: the manifests don't set `LOG_LEVEL`, so there is no value of theirs to restore. Remove the variable instead, and the service is back to its default, `info`: `kubectl --context kind-lab --namespace app set env deployment/orders LOG_LEVEL-`.
+then query `{k8s_namespace_name="app"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"`. The level stays raised until the next `make up`, which puts the manifests' value, `info`, back. To put it back yourself: `kubectl --context kind-lab --namespace app set env deployment/orders LOG_LEVEL=info`.
 
 ## The database
 
