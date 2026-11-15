@@ -2,10 +2,10 @@
 # Bring the lab's metrics and logs to the desired state on the running
 # cluster: namespace monitoring, the Prometheus Operator's CRDs, the
 # kube-prometheus-stack chart (the operator, Prometheus, Alertmanager,
-# kube-state-metrics, node-exporter and Grafana), Loki, and the
-# OpenTelemetry Collector on every node, which sends every pod's logs to
-# Loki. Each step changes only what differs, so it is safe to run again at
-# any time.
+# kube-state-metrics, node-exporter and Grafana), the alert sink that
+# Alertmanager sends every alert to, Loki, and the OpenTelemetry Collector on
+# every node, which sends every pod's logs to Loki. Each step changes only
+# what differs, so it is safe to run again at any time.
 #
 # `make up` runs it after platform/cluster/up.sh and before
 # platform/gateway/up.sh. Each part's monitors (PodMonitor, ServiceMonitor)
@@ -52,6 +52,20 @@ create_grafana_password() {
   openssl rand -hex 16 | tr -d '\n' | kubectl --context "$CONTEXT" --namespace monitoring create secret generic \
     grafana-admin --field-manager="$FIELD_MANAGER" --from-literal=admin-user=admin \
     --from-file=admin-password=/dev/stdin
+}
+
+# The alert sink, before the stack whose Alertmanager sends to it. Its image
+# is built and pushed first, and the manifest applied with the image's digest,
+# so the node pulls exactly what was built. What was applied is kept in
+# .cache/ (git ignores it), so that you can read it.
+install_alert_sink() {
+  local image manifest=$ROOT/.cache/alert-sink/manifest.yaml
+  image=$("$ROOT/tools/alert-sink/image.sh")
+  echo "    $image"
+  sed "s|image: localhost:$REGISTRY_PORT/alert-sink$|image: $image|" \
+    "$OBSERVABILITY_DIR/alert-sink.yaml" >"$manifest"
+  apply_files "$manifest"
+  kubectl --context "$CONTEXT" --namespace monitoring rollout status deployment/alert-sink --timeout="$PULL_TIMEOUT"
 }
 
 # Only this area's release. The operator then creates the Prometheus and
@@ -112,6 +126,22 @@ wait_for_logs() {
   echo "    Loki has new lines from every node: ${nodes// /, }"
 }
 
+# A changed configuration takes up to a minute or so to reach Alertmanager,
+# the way a monitor's reaches Prometheus (see wait_for_scrape in common.sh).
+# So ask Alertmanager itself which configuration it runs: its status holds it,
+# as YAML inside a JSON string, where a line ends in the two characters \n.
+wait_for_alert_route() {
+  local status start=$SECONDS
+  until status=$(kubectl --context "$CONTEXT" get --raw \
+    "/api/v1/namespaces/monitoring/services/lab-alertmanager:http-web/proxy/api/v2/status" 2>/dev/null) &&
+    grep -F 'route:\n  receiver: alert-sink\n' <<<"$status" >/dev/null; do
+    [ $((SECONDS - start)) -lt 180 ] ||
+      die "Alertmanager still doesn't send alerts to the alert sink after 3 minutes. If it refused its configuration, its log says why: kubectl --context $CONTEXT --namespace monitoring logs alertmanager-lab-0 alertmanager"
+    sleep 2
+  done
+  echo "    Alertmanager sends every alert to the alert sink"
+}
+
 # Last, so that these waits overlap the rest: a new monitor takes a minute
 # or so to reach Prometheus (see wait_for_scrape in common.sh). Loki has one
 # pod; the collector one per node.
@@ -138,10 +168,12 @@ step "check prerequisites" check_prerequisites
 step "apply the namespace" apply_namespace
 step "install the Prometheus CRDs" install_operator_crds
 step "create Grafana's password" create_grafana_password
+step "install the alert sink" install_alert_sink
 step "install the metrics stack" install_stack
 step "install Loki" install_loki
 step "install the collector" install_collector
 step "wait for every node's logs" wait_for_logs
+step "wait for the alerts' route" wait_for_alert_route
 step "wait for Prometheus's scrapes" wait_for_scrapes
 show_stack
 summary

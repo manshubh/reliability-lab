@@ -1,0 +1,108 @@
+# The alert sink (tools/alert-sink): the webhook that Alertmanager sends every
+# alert to. It stores each delivery with the time it arrived, so "time to
+# alert" can be measured to the moment somebody could have known.
+#
+# make up builds the image and writes its digest in before applying this file
+# (platform/observability/up.sh).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-sink
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: alert-sink
+spec:
+  # One, and never two at a time, not even during a rollout (Recreate): each
+  # would hold a part of the record. Alertmanager tries again until the new
+  # pod answers.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-sink
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alert-sink
+    spec:
+      # It calls nothing in Kubernetes, so it gets no API token.
+      automountServiceAccountToken: false
+      # The default, written down because the shutdown depends on it: a request
+      # may take 10 s (REQUEST_SECONDS), and the sink finishes those in
+      # flight before it stops.
+      terminationGracePeriodSeconds: 30
+      # What the restricted Pod Security level asks for, as in namespace app,
+      # though this namespace doesn't enforce it.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: alert-sink
+          image: localhost:5001/alert-sink
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ALERTS_FILE
+              value: /data/alerts.jsonl
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          # Ready while the file can be written.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          # A full disk is no reason to restart: /livez only says that the
+          # process answers.
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Measured: 20-22 MiB and 1m of CPU idle, which is its probes;
+          # 26 MiB when Alertmanager sent 100 alerts at the same moment, and
+          # under 1 ms of CPU for each. Reading the record back takes the
+          # most: 55 MiB for a full file, 92 MiB for three readers at once.
+          # No CPU limit: throttling would delay the time it writes down.
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        # The record survives a restart of the container, and goes with the
+        # pod. Loki keeps a copy of every line (the sink prints them too). A
+        # line is about 700 bytes, so there is room for some 20,000. Past the
+        # limit, the kubelet evicts the pod.
+        - name: data
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-sink
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: alert-sink
+spec:
+  selector:
+    app.kubernetes.io/name: alert-sink
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

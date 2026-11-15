@@ -7,8 +7,11 @@
 # payments-sim), and the worker this run's completed order; both Postgres
 # instances report through their exporter, and the primary reports the
 # order queue; no alert fires and no alerting rule is loaded (a healthy lab
-# must fire none), and Grafana answers on its host port with a working
-# Prometheus data source and the CloudNativePG dashboard.
+# must fire none); an alert would be delivered, as far as that can be told
+# without firing one: the alert sink is ready, Alertmanager sends to it, no
+# delivery failed, and every alert it has a record of has ended; and Grafana
+# answers on its host port with a working Prometheus data source and the
+# CloudNativePG dashboard.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh and
 # app/deploy/smoke.sh, whose requests are the ones looked for. It passes
@@ -35,6 +38,9 @@ SINCE=${LAB_SMOKE_SINCE:-$(($(date +%s) - 300))}
 DEADLINE_SECONDS=30
 # Prometheus's HTTP API through the API server's proxy, so no port-forward.
 PROMETHEUS=/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy
+# Alertmanager's, and the alert sink's, the same way.
+ALERTMANAGER=/api/v1/namespaces/monitoring/services/lab-alertmanager:http-web/proxy
+ALERT_SINK=/api/v1/namespaces/monitoring/services/alert-sink:http/proxy
 FAILURES=0
 
 pass() { echo "  ok    $*"; }
@@ -236,6 +242,51 @@ check_alerts() {
   fi
 }
 
+# The way an alert would take, checked without sending one: a made-up
+# alert would leave a false entry in the sink's record.
+check_alert_path() {
+  local answer failed records known firing alert
+  if answer=$(kubectl --context "$CONTEXT" get --raw "$ALERT_SINK/readyz" 2>&1); then
+    pass "the alert sink is ready"
+  else
+    fail "the alert sink isn't ready: $answer"
+  fi
+  # Alertmanager's status holds the configuration it runs, as YAML inside a
+  # JSON string, where a line ends in the two characters \n.
+  if answer=$(kubectl --context "$CONTEXT" get --raw "$ALERTMANAGER/api/v2/status" 2>&1) &&
+    grep -F 'route:\n  receiver: alert-sink\n' <<<"$answer" >/dev/null; then
+    pass "Alertmanager sends every alert to the alert sink"
+  else
+    fail "the configuration Alertmanager runs doesn't send alerts to the alert sink"
+  fi
+  failed=$(counted 'alertmanager_notifications_failed_total{integration="webhook"}')
+  if [ "$failed" = 0 ]; then
+    pass "no delivery to the alert sink failed in this run"
+  else
+    fail "deliveries to the alert sink that failed in this run: $failed. See: kubectl --context $CONTEXT --namespace monitoring logs alertmanager-lab-0 alertmanager"
+  fi
+  # The sink writes one record per line, its fields always in the same order,
+  # so sed can take the status, the fingerprint and the alert's name from
+  # each. An alert's last line says how it stands.
+  if ! records=$(kubectl --context "$CONTEXT" get --raw "$ALERT_SINK/alerts" 2>&1); then
+    fail "couldn't read the alert sink's records: $records"
+    return
+  fi
+  known=$(sed -n 's/^{"received_at":"[^"]*","delivery":"[^"]*","status":"\([a-z]*\)","starts_at":"[^"]*","ends_at":[^,]*,"fingerprint":"\([^"]*\)","labels":{.*"alertname":"\([^"]*\)".*/\1 \2 \3/p' <<<"$records")
+  if [ "$(grep -c . <<<"$known")" != "$(grep -c . <<<"$records")" ]; then
+    fail "the alert sink has records this check can't read"
+    return
+  fi
+  firing=$(awk '{ status[$2] = $1; name[$2] = $3 }
+    END { for (alert in status) if (status[alert] == "firing") print name[alert] }' <<<"$known" | sort)
+  if [ -z "$firing" ]; then
+    pass "none of the alerts in the sink's record is still firing ($(grep -c . <<<"$records" || true) record(s))"
+  fi
+  for alert in $firing; do
+    fail "$alert is still firing, by the alert sink's last record of it. If it isn't in Prometheus, its end was never delivered (see Alerts in the README)"
+  done
+}
+
 check_grafana() {
   local grafana password health datasource dashboard
   if ! grafana=$(docker port "$CLUSTER-control-plane" 30300/tcp 2>/dev/null); then
@@ -284,6 +335,8 @@ check_services
 check_postgres
 check_queue
 check_alerts
+echo "Alert path"
+check_alert_path
 echo "Grafana"
 check_grafana
 

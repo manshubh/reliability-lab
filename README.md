@@ -2,7 +2,7 @@
 
 A small production-like system that breaks itself on purpose, recovers, and publishes what happened.
 
-> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics and logs, its database and the services behind the gateway work. This README grows as each part lands.
+> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics, alerts and logs, its database and the services behind the gateway work. This README grows as each part lands.
 
 ## What it will do
 
@@ -75,7 +75,7 @@ To run the local cluster (one control plane and three workers, one per zone, an 
 ```sh
 make up                                            # create it, or repair it; safe to run again
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
-make smoke                                         # check every user journey, the database, the app, what the metrics saw, and the logs
+make smoke                                         # check every user journey, the database, the app, what the metrics saw, the alerts' path and the logs
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
@@ -115,6 +115,28 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 - **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
 - **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. `make smoke` checks that no alert fires and no alerting rule is loaded.
 - **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
+
+## Alerts
+
+How long does it take until somebody could know that something is wrong? Prometheus only knows when an alert started firing, so the lab also records when each alert arrived. Alertmanager sends every alert to the alert sink, a small Python service (`tools/alert-sink`) that takes the place of a pager: it stores each delivery with the time it came in, and never interprets it. It runs in namespace `monitoring`, and nothing leaves the cluster. Its image comes from a Dockerfile, which `make up` and `make images` build with Docker's buildx.
+
+- **What a record holds.** One line of JSON for each alert in each delivery: when the sink received it (`received_at`), an ID for the delivery, whether the alert was firing or resolved, when it started and ended, its fingerprint, labels and annotations, and why Alertmanager sent it.
+- **Stored, then answered.** The sink answers 200 only once the line is on disk. When it can't write, it answers 500, and Alertmanager tries again every few seconds until it can. A request that will never be valid gets a 4xx, which Alertmanager doesn't retry, and a line in the sink's log that says what was wrong.
+- **Each alert alone, and at once.** Alertmanager sends each alert on its own, without waiting for others. A pager needs the opposite: grouping, so that one outage isn't forty pages, at the price of a wait (`group_wait`, 30 s by default). A time to alert measured here doesn't include that wait. The end of an alert is sent at the next tick of a 10 s clock (`group_interval`).
+- **Some deliveries are repeats.** Alertmanager delivers at least once, and the sink keeps every delivery. When Alertmanager's pod is replaced, or its process is killed, it no longer knows what it sent, and sends every firing alert again. So the time an alert arrived is that of its *earliest* record with the same `fingerprint` and `starts_at`.
+- **What never arrives.** While the sink is away, Alertmanager keeps trying, but an alert that starts and ends in that time is never delivered. An alert that ends and fires again within one 10 s tick looks unchanged to Alertmanager, which sends neither; the end that does come, later, carries the new start. And an alert that ends while Alertmanager's pod is replaced has a record of its start only, as Alertmanager doesn't report the end of an alert it doesn't remember. `make smoke` then calls it still firing until the sink's pod is replaced. Prometheus's own `ALERTS` series has the truth in both cases.
+- **An end that isn't one.** If Prometheus falls silent, Alertmanager declares its alerts over 4 minutes after the last word it had. Once Prometheus is back, an alert that still fires is delivered again, with the same start.
+- **Where the records are.** In a file on the sink pod's `emptyDir`, which goes with the pod. The sink prints each record too, so Loki keeps a copy for a day.
+- **What `make smoke` checks,** without sending an alert: the sink is ready, the configuration Alertmanager runs sends to it, no delivery failed since the checks began, and no alert in the record is still firing.
+
+To read the records, all of them or those received since a given time:
+
+```sh
+kubectl --context kind-lab get --raw '/api/v1/namespaces/monitoring/services/alert-sink:http/proxy/alerts'
+kubectl --context kind-lab get --raw '/api/v1/namespaces/monitoring/services/alert-sink:http/proxy/alerts?since=2026-11-14T09:00:00Z'
+```
+
+or in Grafana's Explore, with the Loki data source, those of every sink pod: `{service_name="alert-sink"} |= "alert received"`.
 
 ## Logs
 

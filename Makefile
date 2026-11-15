@@ -201,7 +201,7 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 # checks come last: they delete a worker pod, then look for its last line
 # in Loki once the pod is gone, and wait for its replacement.
 # Each part runs only if the one before passed.
-smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, what the metrics saw, and that a deleted pod's logs outlive it
+smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, what the metrics saw, the alerts' path, and that a deleted pod's logs outlive it
 	@since=$$(date +%s) && platform/data/smoke.sh && platform/gateway/smoke.sh && \
 		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh && \
 		platform/observability/logs-smoke.sh

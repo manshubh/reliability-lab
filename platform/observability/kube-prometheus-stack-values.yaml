@@ -199,6 +199,36 @@ prometheus:
         memory: 1Gi
 
 alertmanager:
+  # The whole configuration, not only what differs from the chart's: Helm
+  # merges what isn't here with the chart's defaults, which group alerts by
+  # namespace, wait 30 s, and leave some out.
+  config:
+    receivers:
+      - name: alert-sink
+        webhook_configs:
+          # The Service in platform/observability/alert-sink.yaml.
+          - url: http://alert-sink.monitoring:8080/webhook
+            send_resolved: true
+            # Half of group_interval, the time one round of attempts gets, so
+            # that a sink which hangs is asked twice, not once.
+            timeout: 5s
+    # Every alert on its own, and at once, because the lab measures how long
+    # an alert takes to be delivered. A pager would group them, so that one
+    # incident is one page, and pay for it with a wait: group_wait, 30 s by
+    # default. A group of one has nothing to wait for.
+    route:
+      receiver: alert-sink
+      group_by: ["..."]
+      group_wait: 0s
+      # How soon a change is sent, such as the end of an alert, and how soon
+      # a delivery that failed is tried again.
+      group_interval: 10s
+      # An alert that goes on is sent again after this long.
+      repeat_interval: 12h
+      # No alert takes another route, and none silences another
+      # (inhibit_rules): the sink's record has to be complete.
+      routes: []
+    inhibit_rules: []
   alertmanagerSpec:
     image:
       registry: quay.io
@@ -206,11 +236,11 @@ alertmanager:
       tag: v0.34.1
       sha: e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
     # One replica, on an emptyDir (no storage set): like Prometheus, it lives
-    # for one run. Alerts go to the chart's default receiver, `null`, for now.
+    # for one run.
     replicas: 1
     # How long silences and the record of sent notifications are kept: a
-    # day, longer than a run and than the 12 h repeat interval of the
-    # default route, which needs that record to avoid repeating itself.
+    # day, longer than a run and than the route's repeat_interval above,
+    # which needs that record to avoid repeating itself.
     retention: 24h
     # Measured: 26-27 MiB, 1m of CPU.
     resources:
