@@ -4,6 +4,7 @@ requires-python = "==3.14.*"
 
 [manifest]
 members = [
+    "alert-sink",
     "repo-checks",
 ]
 
@@ -15,6 +16,11 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0" },
     { name = "yamllint", specifier = ">=1.37" },
 ]
+
+[[package]]
+name = "alert-sink"
+version = "0.1.0"
+source = { editable = "alert-sink" }
 
 [[package]]
 name = "ast-serialize"

@@ -1,0 +1,16 @@
+[project]
+name = "alert-sink"
+version = "0.1.0"
+description = "Receives Alertmanager's webhooks and stores every alert, with the time it arrived."
+requires-python = ">=3.14,<3.15"
+# Python's standard library is enough: one client, inside the cluster, and a
+# few requests a minute.
+dependencies = []
+
+[project.scripts]
+alert-sink = "alert_sink.server:main"
+
+[build-system]
+# The pinned uv's own backend (see ../repo-checks/pyproject.toml).
+requires = ["uv_build>=0.12.9,<0.13"]
+build-backend = "uv_build"

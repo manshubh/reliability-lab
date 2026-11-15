@@ -3,7 +3,7 @@
 # no [project] of its own); each tool is a member in its own folder.
 
 [tool.uv.workspace]
-members = ["repo-checks"]
+members = ["alert-sink", "repo-checks"]
 
 [tool.uv]
 # Every member is installed into the shared environment, so `uv run` can
@@ -32,13 +32,13 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
 
 [tool.ruff.lint.isort]
 # Each tool's package, so imports group as standard library, third party, ours.
-known-first-party = ["repo_checks"]
+known-first-party = ["alert_sink", "repo_checks"]
 
 [tool.mypy]
 strict = true
 python_version = "3.14"
-files = ["repo-checks/src", "repo-checks/tests"]
+files = ["alert-sink/src", "alert-sink/tests", "repo-checks/src", "repo-checks/tests"]
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "--import-mode=importlib"]
-testpaths = ["repo-checks/tests"]
+testpaths = ["alert-sink/tests", "repo-checks/tests"]
