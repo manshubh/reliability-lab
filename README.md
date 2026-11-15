@@ -55,6 +55,7 @@ You need:
   - OrbStack: `orb config set cpu 4`, `orb config set memory_mib 10240`, then restart OrbStack.
   - Colima: `colima start --cpu 4 --memory 10`.
   - Docker Desktop: Settings → Resources.
+- Docker's [buildx](https://docs.docker.com/build/install-buildx/), which builds one of the images. OrbStack and Docker Desktop include it; with Colima, install it yourself.
 - [mise](https://mise.jdx.dev), which installs every other tool at a pinned version.
 
 Then:

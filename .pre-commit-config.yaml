@@ -24,6 +24,14 @@ repos:
         language: system
         types: [shell]
 
+      - id: hadolint
+        name: hadolint
+        entry: mise exec -- hadolint
+        language: system
+        # By name, as in the Makefile. The type "dockerfile" would include
+        # Dockerfile.dockerignore, which hadolint can't read.
+        files: Dockerfile$
+
       - id: gofmt
         name: gofmt
         # gofmt -l lists unformatted files but exits 0, so turn a list into a failure.

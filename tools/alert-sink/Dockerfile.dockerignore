@@ -1,0 +1,7 @@
+# Everything stays out of the build, except what the Dockerfile copies.
+*
+!pyproject.toml
+!uv.lock
+!alert-sink/pyproject.toml
+!alert-sink/src
+**/__pycache__

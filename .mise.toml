@@ -39,8 +39,9 @@ helm = "4.3.0"
 "aqua:helmfile/helmfile" = "1.8.0"
 
 # Images. ko builds the Go services into images without a Dockerfile (see
-# app/.ko.yaml).
+# app/.ko.yaml). hadolint checks the Dockerfiles of the rest.
 ko = "0.19.1"
+hadolint = "2.15.1"
 
 # Manifests. kubeconform checks them against the schemas of their kinds, at
 # the cluster's Kubernetes version, without a cluster (see

@@ -92,8 +92,8 @@ require-helm-diff: | require-tools
 
 ##@ Checks (each linter also runs alone, for example `make lint-go`)
 
-.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes
-lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes ## Run every linter
+.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes
+lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes ## Run every linter
 
 lint-yaml:
 	@$(call on_files,yamllint,'*.yml' '*.yaml',uv run --project tools --locked yamllint --strict)
@@ -120,6 +120,9 @@ lint-executable:
 			echo "$$f is executable but has no #! line. Add one, or run: chmod -x $$f" >&2; bad=1; \
 		fi; \
 	done; exit $$bad
+
+lint-docker:
+	@$(call on_files,hadolint,'*Dockerfile',hadolint)
 
 lint-workflows:
 	actionlint
@@ -159,7 +162,7 @@ test-workflows:
 
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.
-lint-yaml lint-markdown lint-links lint-shell lint-workflows lint-editorconfig \
+lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
 	lint-go lint-python lint-kubernetes test-go test-python test-workflows: | require-tools
 
 .PHONY: pr
@@ -204,8 +207,9 @@ smoke: | require-tools ## Check Postgres, the gateway's routes, the app and ever
 		platform/observability/logs-smoke.sh
 
 .PHONY: images
-images: | require-tools ## Build the service images and push them to the lab's registry
+images: | require-tools ## Build every image of the lab's own and push it to the lab's registry
 	@app/images.sh
+	@tools/alert-sink/image.sh
 
 budget: ## Record setup time and resource use
 
