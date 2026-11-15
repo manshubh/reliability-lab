@@ -9,5 +9,8 @@ dependencies = ["pyyaml>=6.0"]
 repo-checks = "repo_checks.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.13,<0.14"]
+# uv has this backend built in, and uses its own copy when this range includes
+# its version. Otherwise every fresh build downloads one from PyPI, which no
+# lockfile pins. So bump it together with uv in .mise.toml.
+requires = ["uv_build>=0.12.9,<0.13"]
 build-backend = "uv_build"
