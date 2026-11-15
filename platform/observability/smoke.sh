@@ -6,12 +6,12 @@
 # charges), their calls to each other by peer (api to orders, the worker to
 # payments-sim), and the worker this run's completed order; both Postgres
 # instances report through their exporter, and the primary reports the
-# order queue; no alert fires and no alerting rule is loaded (a healthy lab
-# must fire none); an alert would be delivered, as far as that can be told
-# without firing one: the alert sink is ready, Alertmanager sends to it, no
-# delivery failed, and every alert it has a record of has ended; and Grafana
-# answers on its host port with a working Prometheus data source and the
-# CloudNativePG dashboard.
+# order queue; no alert fires and no alerting rule is loaded but the test
+# alert's (a healthy lab must fire none); an alert would be delivered, as far
+# as that can be told without firing one: the alert sink is ready,
+# Alertmanager sends to it, no delivery failed, and every alert it has a
+# record of has ended; and Grafana answers on its host port with a working
+# Prometheus data source and the CloudNativePG dashboard.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh and
 # app/deploy/smoke.sh, whose requests are the ones looked for. It passes
@@ -228,17 +228,17 @@ check_alerts() {
     fi
     for alert in $alerts; do fail "alert firing: $alert"; done
   fi
-  # Each alerting rule appears as "type":"alerting" in the rules API. grep
-  # exits 1 when there is none, which is the good case.
+  # The one alerting rule the lab loads is the switch behind `make
+  # alert-test`. In the rules API, a rule starts with its state and its name.
   if ! rules=$(prometheus "/api/v1/rules?type=alert"); then
     fail "couldn't read the rules"
     return
   fi
-  rules=$({ grep -o '"type":"alerting"' || true; } <<<"$rules" | wc -l | tr -d ' ')
-  if [ "$rules" = 0 ]; then
-    pass "no alerting rule is loaded"
+  rules=$({ grep -o '"state":"[a-z]*","name":"[^"]*"' || true; } <<<"$rules" | sed 's/.*:"\(.*\)"/\1/')
+  if [ "$rules" = AlertPathTest ]; then
+    pass "the only alerting rule loaded is the test alert's, AlertPathTest"
   else
-    fail "$rules alerting rule(s) loaded; the lab expects none yet"
+    fail "alerting rules loaded: ${rules//$'\n'/, }; the lab expects AlertPathTest and no other"
   fi
 }
 

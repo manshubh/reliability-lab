@@ -1,0 +1,32 @@
+# An alert to test the way alerts take, from Prometheus through Alertmanager
+# to the alert sink. The rule is always loaded and fires only while a
+# ConfigMap named alert-test exists in this namespace: that is its switch.
+# `make alert-test` turns it on, follows the alert, and turns it off.
+#
+# A switch, rather than a rule applied for the test and deleted after it:
+# Prometheus announces the end of an alert whose expression stops being true,
+# but says nothing about one whose rule is gone. Alertmanager would go on
+# taking it for firing until the last notice it got runs out, minutes later.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: alert-path-test
+  namespace: monitoring
+spec:
+  groups:
+    - name: alert-path-test
+      rules:
+        - alert: AlertPathTest
+          # kube-state-metrics has one such series for every ConfigMap. max()
+          # drops its labels, which say which kube-state-metrics pod reported
+          # it: with them, a restart of that pod would look like a new alert.
+          expr: max(kube_configmap_info{namespace="monitoring", configmap="alert-test"})
+          # No `for`: it fires at the first evaluation that sees the switch.
+          labels:
+            # A ticket, never a page: nobody has to act on a test.
+            severity: ticket
+          annotations:
+            summary: "This is a test: the ConfigMap alert-test exists in namespace monitoring."
+            runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/AlertPathTest.md
+            # Grafana's Alertmanager overview, one of the chart's dashboards.
+            dashboard_url: http://localhost:3000/d/alertmanager-overview

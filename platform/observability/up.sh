@@ -80,6 +80,11 @@ install_stack() {
     --timeout="$PULL_TIMEOUT" prometheus/lab alertmanager/lab
 }
 
+# The rule behind `make alert-test`, the lab's only alerting rule.
+install_test_alert() {
+  apply_files "$OBSERVABILITY_DIR/alert-path-test.yaml"
+}
+
 # Loki, in one pod, and the PodMonitor that has Prometheus scrape it. The
 # wait allows for the image pull (PULL_TIMEOUT in common.sh); Loki reports
 # itself ready some 15 s after it starts.
@@ -142,6 +147,19 @@ wait_for_alert_route() {
   echo "    Alertmanager sends every alert to the alert sink"
 }
 
+# A rule reaches Prometheus as slowly as a monitor does.
+wait_for_test_alert() {
+  local answer start=$SECONDS
+  until answer=$(kubectl --context "$CONTEXT" get --raw \
+    "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/rules?rule_name%5B%5D=AlertPathTest" 2>/dev/null) &&
+    grep '"name":"AlertPathTest"' <<<"$answer" >/dev/null; do
+    [ $((SECONDS - start)) -lt 180 ] ||
+      die "Prometheus hasn't loaded the rule AlertPathTest after 3 minutes. Check that platform/observability/alert-path-test.yaml is applied, and the operator's log: kubectl --context $CONTEXT --namespace monitoring logs deployment/prometheus-operator"
+    sleep 2
+  done
+  echo "    Prometheus has loaded the rule AlertPathTest"
+}
+
 # Last, so that these waits overlap the rest: a new monitor takes a minute
 # or so to reach Prometheus (see wait_for_scrape in common.sh). Loki has one
 # pod; the collector one per node.
@@ -170,10 +188,12 @@ step "install the Prometheus CRDs" install_operator_crds
 step "create Grafana's password" create_grafana_password
 step "install the alert sink" install_alert_sink
 step "install the metrics stack" install_stack
+step "install the test alert" install_test_alert
 step "install Loki" install_loki
 step "install the collector" install_collector
 step "wait for every node's logs" wait_for_logs
 step "wait for the alerts' route" wait_for_alert_route
+step "wait for the test alert's rule" wait_for_test_alert
 step "wait for Prometheus's scrapes" wait_for_scrapes
 show_stack
 summary

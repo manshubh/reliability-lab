@@ -76,6 +76,7 @@ To run the local cluster (one control plane and three workers, one per zone, an 
 make up                                            # create it, or repair it; safe to run again
 kubectl get nodes -L topology.kubernetes.io/zone   # every node Ready, workers in zones a, b and c
 make smoke                                         # check every user journey, the database, the app, what the metrics saw, the alerts' path and the logs
+make alert-test                                    # fire a test alert and follow it to where it is delivered
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
 make down                                          # delete the lab; the image caches keep their contents
@@ -113,7 +114,7 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 - **Every 5 seconds.** Targets are scraped and rules evaluated every 5 s rather than the usual 30 s or more. The lab's alerts use windows compressed from hours to minutes, which need several samples each.
 - **For one run.** Data lives in the Prometheus pod (an `emptyDir`), for 12 hours or 1 GiB, whichever comes first: a cluster is thrown away after each run, and what a run found leaves it in its report.
 - **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
-- **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. `make smoke` checks that no alert fires and no alerting rule is loaded.
+- **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. The one alerting rule loaded is a test alert that only fires on request (see [Alerts](#alerts)). `make smoke` checks that no alert fires and that no other alerting rule is loaded.
 - **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
 
 ## Alerts
@@ -137,6 +138,10 @@ kubectl --context kind-lab get --raw '/api/v1/namespaces/monitoring/services/ale
 ```
 
 or in Grafana's Explore, with the Loki data source, those of every sink pod: `{service_name="alert-sink"} |= "alert received"`.
+
+To test the whole path, `make alert-test` fires a real alert, `AlertPathTest`, and follows it. The rule is always loaded, and fires while a ConfigMap named `alert-test` exists in namespace `monitoring`. The target creates it, waits for the delivery, checks the alert's severity, summary and links, opens the runbook's page, deletes the ConfigMap, and waits for the delivery that says the alert is over. It prints how long each stage took. In 14 runs started at random moments, the alert was delivered 4.2 to 9.0 s after the switch (median 7.5 s). Nearly all of that is Prometheus noticing, with a scrape and a rule evaluation every 5 s; once Prometheus fired, the delivery took under 0.1 s.
+
+Every alert links to a runbook in `docs/runbooks/`, on branch `main` on GitHub, where whoever is paged can open it. So `make alert-test` fails on a runbook that isn't pushed yet, after making every other check.
 
 ## Logs
 

@@ -206,6 +206,10 @@ smoke: | require-tools ## Check Postgres, the gateway's routes, the app and ever
 		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh && \
 		platform/observability/logs-smoke.sh
 
+.PHONY: alert-test
+alert-test: | require-tools ## Fire a test alert, follow it from Prometheus to the alert sink, and end it
+	@platform/observability/alert-test.sh
+
 .PHONY: images
 images: | require-tools ## Build every image of the lab's own and push it to the lab's registry
 	@app/images.sh
