@@ -16,5 +16,6 @@ require_registry
 
 cd "$ROOT/app"
 # --base-import-paths names each image after its command (payments-sim),
-# rather than after its import path with a hash added.
-KO_DOCKER_REPO=localhost:$REGISTRY_PORT ko build --base-import-paths ./cmd/...
+# rather than after its import path with a hash added. Each command is named
+# on its own: ko refuses a pattern, such as ./cmd/..., that matches several.
+KO_DOCKER_REPO=localhost:$REGISTRY_PORT ko build --base-import-paths ./cmd/*
