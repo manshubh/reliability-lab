@@ -3,7 +3,7 @@
 # no [project] of its own); each tool is a member in its own folder.
 
 [tool.uv.workspace]
-members = ["alert-sink", "repo-checks"]
+members = ["alert-sink", "dashboards", "repo-checks"]
 
 [tool.uv]
 # Every member is installed into the shared environment, so `uv run` can
@@ -32,13 +32,23 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT"]
 
 [tool.ruff.lint.isort]
 # Each tool's package, so imports group as standard library, third party, ours.
-known-first-party = ["alert_sink", "repo_checks"]
+known-first-party = ["alert_sink", "lab_dashboards", "repo_checks"]
 
 [tool.mypy]
 strict = true
 python_version = "3.14"
-files = ["alert-sink/src", "alert-sink/tests", "repo-checks/src", "repo-checks/tests"]
+files = [
+  "alert-sink/src",
+  "alert-sink/tests",
+  "dashboards/src",
+  "dashboards/tests",
+  "repo-checks/src",
+  "repo-checks/tests",
+]
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "--import-mode=importlib"]
-testpaths = ["alert-sink/tests", "repo-checks/tests"]
+# Importing the Grafana SDK's builder for classic dashboards says to prefer the
+# newer schema v2. Classic is a choice (see lab_dashboards/generate.py).
+filterwarnings = ["ignore:Prefer using dashboardv2.Dashboard:DeprecationWarning"]
+testpaths = ["alert-sink/tests", "dashboards/tests", "repo-checks/tests"]

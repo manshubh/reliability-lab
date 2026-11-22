@@ -1,0 +1,20 @@
+[project]
+# Not "dashboards", like the folder: pytest would take the folder for the
+# package of the same name, and find no modules in it.
+name = "lab-dashboards"
+version = "0.1.0"
+description = "The lab's Grafana dashboards as code: writes their JSON and checks the committed copy."
+requires-python = ">=3.14,<3.15"
+# The exact version, never a range. PyPI also has the SDK's old builds, one per
+# Grafana version, numbered like 1769699998!10.1.0. The part before the "!" (an
+# epoch) sorts them above every newer release, so ">=0.0.22" would install one
+# made for Grafana 10.1. The SDK is a public preview besides: any version may
+# rename things. After a bump, `make dashboards` shows what it changed.
+dependencies = ["grafana-foundation-sdk==0.0.22"]
+
+[project.scripts]
+dashboards = "lab_dashboards.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13"]
+build-backend = "uv_build"
