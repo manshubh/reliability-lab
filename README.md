@@ -38,10 +38,10 @@ Folders appear as their first content lands.
 | `Makefile` | The single entry point. Run `make help`. |
 | `app/` | The demo system: Go services and their tests, in one Go module. |
 | `platform/` | Everything the cluster needs, as code: cluster, gateway, observability, data. |
-| `reliability/` | SLO definitions, the source of truth, and the alerts and dashboards generated from them. |
+| `reliability/` | The Grafana dashboards. Later, SLO definitions, the source of truth, and the alerts generated from them. |
 | `experiments/` | One data file per failure experiment. |
 | `load/` | Traffic profiles. |
-| `tools/` | Python tools in one uv workspace: checks, game day runner, report builder. |
+| `tools/` | Python tools in one uv workspace: checks, dashboard generator, game day runner, report builder. |
 | `site/` | Static site templates. The built site is never committed. |
 | `docs/` | Architecture, runbooks and postmortems. |
 | `.github/workflows/` | CI. Every step calls a make target, so CI and a laptop run the same thing. |
@@ -107,7 +107,7 @@ Every request enters through one gateway: [Traefik](https://traefik.io), configu
 
 ## Metrics
 
-Prometheus, run by the Prometheus Operator, records what the system does. It comes from the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) chart, in namespace `monitoring`, with the lab's settings in `platform/observability/`. The operator's CRDs come from their own chart, [prometheus-operator-crds](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-operator-crds), so that chart upgrades reach them too; uninstalling it leaves them, and every monitor, in place. Grafana, also from kube-prometheus-stack, shows the metrics on <http://localhost:3000>, with the chart's default dashboards.
+Prometheus, run by the Prometheus Operator, records what the system does. It comes from the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) chart, in namespace `monitoring`, with the lab's settings in `platform/observability/`. The operator's CRDs come from their own chart, [prometheus-operator-crds](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-operator-crds), so that chart upgrades reach them too; uninstalling it leaves them, and every monitor, in place. Grafana, also from kube-prometheus-stack, shows the metrics on <http://localhost:3000>: the lab's own two [dashboards](#dashboards), and the chart's default ones for digging deeper.
 
 - **What is scraped.** The kubelet and cAdvisor on every node (each container's CPU and memory), CoreDNS, kube-state-metrics (the state of every Kubernetes object), node-exporter, and the stack itself. Monitors are picked up from every namespace, so each part's monitor can live next to it. etcd, the scheduler, the controller manager and kube-proxy aren't scraped: on kind they listen on 127.0.0.1 inside the node. Nor is the API server, whose metrics alone would cost about as much as all the rest.
 - **The gateway and the journey label.** Each Traefik pod is scraped on its own, by `platform/gateway/podmonitor.yaml`. As Prometheus scrapes, it adds a `journey` label taken from the router's name, so `sum by (journey) (rate(traefik_router_requests_total[1m]))` gives each journey's request rate. The label depends only on the router, so it adds no series.
@@ -116,6 +116,27 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 - **Pushed samples too.** Prometheus accepts remote writes, so the load generator can send its own measurements.
 - **No alerts by default.** The chart's recording rules stay, but every one of its alerting rules is removed: a healthy lab must fire no alert, and the lab's own alerts will come from its SLOs. The one alerting rule loaded is a test alert that only fires on request (see [Alerts](#alerts)). `make smoke` checks that no alert fires and that no other alerting rule is loaded.
 - **One VM underneath.** Every kind node is a container on the same Docker VM, so node-exporter reports the VM's CPUs and memory, the same on every node; per-node use comes from the kubelet's metrics.
+
+### Dashboards
+
+Two dashboards, in Grafana's folder "Reliability Lab". Each links to the other, for the same time range.
+
+- **[Journeys](http://localhost:3000/d/lab-journeys): are users OK?** The alerts firing now and over time; each journey's requests, errors, latency and share of fast enough answers, measured at the gateway; how long orders take to complete, how many are pending and for how long.
+- **[Services](http://localhost:3000/d/lab-services): if not, why?** Each service's requests, errors and p99 latency; the same for the calls between them, as the caller sees them; the database connections in use and the waits for one; order jobs and their attempts; the pods ready, of those wanted; and the CPU and memory of each node.
+
+How to read them:
+
+- **Each panel explains itself.** Its description (the "i" next to the title) says what it answers and what a bad value looks like.
+- **Rates are over the last minute, always.** Grafana's usual window grows as you zoom out, so the same moment would read differently at each zoom. Here it doesn't, and a spike shorter than a minute shows as a lower bump a minute long.
+- **0% errors is a measurement, a gap is not.** A ratio or a latency with no requests in the last minute has nothing to measure, so the line has a gap.
+- **Percentiles are estimates.** They are read from histogram buckets, so they are only as fine as those: payments-sim answers in about 50 ms, and its p99 reads 99.5 ms, as its bucket ends at 100 ms. "Fast enough" is exact, because each threshold is a bucket's edge.
+- **An order can fail without a single failed request.** Placing it only stores it; the charge comes later. With payments-sim refusing every charge, all the panels about requests stay healthy. "Pending orders" and "Oldest pending order" climb, and "Order completion time" stops, since it only sees orders that complete.
+
+The dashboards are code, in `tools/dashboards`: Python, with Grafana's [Foundation SDK](https://github.com/grafana/grafana-foundation-sdk). The JSON it generates is committed in `reliability/dashboards`, so a change shows in review as the dashboard it makes. Grafana lets you try a change with "Make editable", but can't save it: these dashboards come from files. To change a panel:
+
+1. Edit it in `tools/dashboards/src/lab_dashboards/journeys.py` or `services.py`. To add one, copy a panel like it. Each journey's latency threshold is in `thresholds.py`.
+2. Run `make dashboards`, which writes the JSON. `make test` fails if the two differ.
+3. Run `make up`, which loads it into Grafana, then `make smoke`, which runs every panel's query and fails on one that returns nothing, as a misspelt metric does.
 
 ## Alerts
 
@@ -139,7 +160,7 @@ kubectl --context kind-lab get --raw '/api/v1/namespaces/monitoring/services/ale
 
 or in Grafana's Explore, with the Loki data source, those of every sink pod: `{service_name="alert-sink"} |= "alert received"`.
 
-To test the whole path, `make alert-test` fires a real alert, `AlertPathTest`, and follows it. The rule is always loaded, and fires while a ConfigMap named `alert-test` exists in namespace `monitoring`. The target creates it, waits for the delivery, checks the alert's severity, summary and links, opens the runbook's page, deletes the ConfigMap, and waits for the delivery that says the alert is over. It prints how long each stage took. In 14 runs started at random moments, the alert was delivered 4.2 to 9.0 s after the switch (median 7.5 s). Nearly all of that is Prometheus noticing, with a scrape and a rule evaluation every 5 s; once Prometheus fired, the delivery took under 0.1 s.
+To test the whole path, `make alert-test` fires a real alert, `AlertPathTest`, and follows it. The rule is always loaded, and fires while a ConfigMap named `alert-test` exists in namespace `monitoring`. The target creates it, waits for the delivery, checks the alert's severity, summary and links, opens the runbook's page, checks that the [Journeys dashboard](#dashboards) shows the alert, deletes the ConfigMap, and waits for the delivery that says the alert is over. It prints how long each stage took. In 14 runs started at random moments, the alert was delivered 4.2 to 9.0 s after the switch (median 7.5 s). Nearly all of that is Prometheus noticing, with a scrape and a rule evaluation every 5 s; once Prometheus fired, the delivery took under 0.1 s.
 
 Every alert links to a runbook in `docs/runbooks/`, on branch `main` on GitHub, where whoever is paged can open it. So `make alert-test` fails on a runbook that isn't pushed yet, after making every other check.
 

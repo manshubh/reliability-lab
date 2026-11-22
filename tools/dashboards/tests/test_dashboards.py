@@ -93,6 +93,12 @@ def test_dashboards_cannot_be_edited_in_grafana() -> None:
     assert not any(board["editable"] for board in BOARDS.values())
 
 
+def test_every_dashboard_gets_a_configmap() -> None:
+    # One that isn't listed here is generated and checked, but never loaded.
+    kustomization = (REPO / "reliability/dashboards/kustomization.yaml").read_text()
+    assert set(re.findall(r"^      - (.+\.json)$", kustomization, re.MULTILINE)) == set(DASHBOARDS)
+
+
 def test_journeys_are_the_gateways() -> None:
     routes = (REPO / "app/deploy/base/routes.yaml").read_text()
     assert {j.name for j in JOURNEYS} == set(re.findall(r"^  name: (.+)$", routes, re.MULTILINE))

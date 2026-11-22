@@ -11,7 +11,8 @@
 # as that can be told without firing one: the alert sink is ready,
 # Alertmanager sends to it, no delivery failed, and every alert it has a
 # record of has ended; and Grafana answers on its host port with a working
-# Prometheus data source and the CloudNativePG dashboard.
+# Prometheus data source, the CloudNativePG dashboard and the lab's own two,
+# every panel of which gets data from Prometheus.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh and
 # app/deploy/smoke.sh, whose requests are the ones looked for. It passes
@@ -288,7 +289,7 @@ check_alert_path() {
 }
 
 check_grafana() {
-  local grafana password health datasource dashboard
+  local grafana password health datasource dashboard uid
   if ! grafana=$(docker port "$CLUSTER-control-plane" 30300/tcp 2>/dev/null); then
     fail "the cluster has no Grafana port"
     return
@@ -321,6 +322,49 @@ check_grafana() {
   else
     fail "Grafana has no CloudNativePG dashboard (uid cloudnative-pg): ${dashboard:-no response}"
   fi
+  # The lab's own, from reliability/dashboards.
+  for uid in lab-journeys lab-services; do
+    dashboard=$(printf 'user = "admin:%s"\n' "$password" |
+      curl --silent --max-time 10 --config - "http://$grafana/api/dashboards/uid/$uid") || dashboard=""
+    if grep -q '"folderTitle": *"Reliability Lab"' <<<"$dashboard"; then
+      pass "Grafana has the dashboard $uid, in the folder Reliability Lab"
+    else
+      fail "Grafana has no dashboard $uid in the folder Reliability Lab: $(cut -c 1-200 <<<"${dashboard:-no response}")"
+    fi
+  done
+}
+
+# A panel whose query matches nothing shows "No data", and nothing else
+# reports it: a misspelt metric is a valid query. So every panel's query is
+# run here, and must return at least one series. A rate needs two scrapes of
+# a series, so on a fresh cluster the first requests' series may take a
+# moment to show: the queries share one deadline.
+#
+# The two alert panels always return a series, a 0 while nothing fires, so
+# this can't tell whether they would show an alert. `make alert-test` does.
+check_panels() {
+  local queries dashboard panel expr value checked=0 failed=$FAILURES start=$SECONDS
+  if ! queries=$(cd "$ROOT/tools" && uv run --locked dashboards queries); then
+    fail "couldn't list the panels' queries (uv run dashboards queries, in tools/)"
+    return
+  fi
+  while IFS=$'\t' read -r dashboard panel expr; do
+    checked=$((checked + 1))
+    # NaN when the query returns no series, nothing when it is no valid query.
+    value=$(scalar "count($expr)" 2>/dev/null) || value=""
+    while [ "$value" = NaN ] && [ $((SECONDS - start)) -lt "$DEADLINE_SECONDS" ]; do
+      sleep 2
+      value=$(scalar "count($expr)" 2>/dev/null) || value=""
+    done
+    if [ -z "$value" ]; then
+      fail "$dashboard, panel \"$panel\": Prometheus can't run its query: $expr"
+    elif [ "$value" = NaN ]; then
+      fail "$dashboard, panel \"$panel\": its query returns nothing: $expr"
+    fi
+  done <<<"$queries"
+  if [ "$FAILURES" = "$failed" ]; then
+    pass "every panel of the lab's dashboards gets data ($checked queries)"
+  fi
 }
 
 echo "Prometheus"
@@ -339,6 +383,7 @@ echo "Alert path"
 check_alert_path
 echo "Grafana"
 check_grafana
+check_panels
 
 if [ "$FAILURES" -gt 0 ]; then
   die "$FAILURES check(s) failed"

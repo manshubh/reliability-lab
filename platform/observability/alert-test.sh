@@ -3,9 +3,9 @@
 # the alert sink, and back to quiet. It turns the switch of the AlertPathTest
 # rule on (platform/observability/alert-path-test.yaml), waits for the
 # delivery and checks what arrived, opens the runbook the alert links to,
-# turns the switch off, and waits for the delivery that says it is over. It
-# prints how long each stage took. However it ends, the switch is off
-# afterwards.
+# checks that the dashboard's alert panels show the alert, turns the switch
+# off, and waits for the delivery that says it is over. It prints how long
+# each stage took. However it ends, the switch is off afterwards.
 #
 # `make alert-test` runs it. It prints one line per check and exits non-zero
 # if any fails.
@@ -136,6 +136,27 @@ check_runbook() {
   esac
 }
 
+# While no alert fires, the Journeys dashboard's two alert panels show a 0,
+# and with a mistake in their queries they would show the same. Now that one
+# fires, they must count it.
+check_alert_panels() {
+  local queries panel expr query value
+  if ! queries=$(cd "$ROOT/tools" && uv run --locked dashboards queries | grep $'^Journeys\tAlerts '); then
+    fail "couldn't list the alert panels' queries (uv run dashboards queries, in tools/)"
+    return
+  fi
+  while IFS=$'\t' read -r _ panel expr; do
+    query=$(printf '%s' "scalar(sum($expr))" | perl -pe 's/([^A-Za-z0-9._~-])/sprintf("%%%02X", ord $1)/ge')
+    value=$(k get --raw "$SERVICES/lab-prometheus:http-web/proxy/api/v1/query?query=$query" 2>/dev/null |
+      sed -n 's/.*"result":\[[^,]*,"\([^"]*\)"\].*/\1/p') || value=""
+    if [ "$value" -gt 0 ] 2>/dev/null; then
+      pass "dashboard Journeys, panel \"$panel\": shows the alert"
+    else
+      fail "dashboard Journeys, panel \"$panel\": doesn't show the alert (got ${value:-an error}): $expr"
+    fi
+  done <<<"$queries"
+}
+
 kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 ||
   die "the cluster doesn't answer on context $CONTEXT. Run 'make up' first."
 
@@ -154,6 +175,7 @@ received=$(seconds "$(field received_at "$firing")")
 pass "delivered $(between "$on" "$received") after the switch: Prometheus fired it after $(between "$on" "$started"), and it took $(between "$started" "$received") more to arrive"
 check_annotations "$firing"
 check_runbook "$(field runbook_url "$firing")"
+check_alert_panels
 
 echo "Switch off"
 off=$(now)

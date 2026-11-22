@@ -85,6 +85,15 @@ install_test_alert() {
   apply_files "$OBSERVABILITY_DIR/alert-path-test.yaml"
 }
 
+# The lab's own dashboards, one ConfigMap each, for Grafana's sidecar to load.
+# The rendered file is kept, so that you can read exactly what was applied.
+apply_dashboards() {
+  local rendered=$ROOT/.cache/observability/dashboards.yaml
+  mkdir -p "$(dirname "$rendered")"
+  kubectl kustomize "$ROOT/reliability/dashboards" >"$rendered"
+  apply_files "$rendered"
+}
+
 # Loki, in one pod, and the PodMonitor that has Prometheus scrape it. The
 # wait allows for the image pull (PULL_TIMEOUT in common.sh); Loki reports
 # itself ready some 15 s after it starts.
@@ -189,6 +198,7 @@ step "create Grafana's password" create_grafana_password
 step "install the alert sink" install_alert_sink
 step "install the metrics stack" install_stack
 step "install the test alert" install_test_alert
+step "apply the dashboards" apply_dashboards
 step "install Loki" install_loki
 step "install the collector" install_collector
 step "wait for every node's logs" wait_for_logs

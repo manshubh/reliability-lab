@@ -1,0 +1,33 @@
+# One ConfigMap per dashboard, which is how a dashboard reaches Grafana: its
+# sidecar loads every ConfigMap labelled grafana_dashboard, in any namespace
+# (platform/observability/kube-prometheus-stack-values.yaml). `make up`
+# renders this and applies it (platform/observability/up.sh).
+#
+# The JSON files are generated: change the code in tools/dashboards, then run
+# `make dashboards`. A new file needs an entry here; `make test` fails
+# without it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Next to Grafana.
+namespace: monitoring
+
+configMapGenerator:
+  - name: dashboard-journeys
+    files:
+      - journeys.json
+  - name: dashboard-services
+    files:
+      - services.json
+
+generatorOptions:
+  # Kustomize would add a hash of the content to each name, to restart the
+  # pods that mount it. Nothing mounts these, and each change would leave the
+  # old ConfigMap behind, with a second copy of the dashboard.
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    # The folder in Grafana. The default dashboards have no such annotation,
+    # so they stay outside it.
+    grafana_folder: Reliability Lab

@@ -284,8 +284,10 @@ prometheus-node-exporter:
     limits:
       memory: 64Mi
 
-# Grafana, on http://localhost:3000 (LAB_GRAFANA_PORT), with the chart's
-# default dashboards. Those for components the lab doesn't scrape (etcd, the
+# Grafana, on http://localhost:3000 (LAB_GRAFANA_PORT). The lab's own two
+# dashboards, Journeys and Services, are in the folder "Reliability Lab" (from
+# reliability/dashboards); the chart's default ones, outside it, are for
+# digging deeper. Those for components the lab doesn't scrape (etcd, the
 # scheduler, the controller manager, kube-proxy, the API server, Windows)
 # are left out with them, and so are those for AIX and macOS nodes (see
 # nodeExporter above).
@@ -333,6 +335,13 @@ grafana:
     # (30m while loading the dashboards).
     dashboards:
       enabled: true
+      # A ConfigMap's grafana_folder annotation names the folder its dashboard
+      # goes in: the sidecar writes the file into a directory of that name,
+      # and Grafana makes a folder of each directory. A dashboard without the
+      # annotation stays in Grafana's top level.
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
     image:
       registry: quay.io
       repository: kiwigrid/k8s-sidecar
@@ -403,8 +412,9 @@ grafana:
     users:
       allow_sign_up: false
   # Measured: 260-310 MiB with the default dashboards loaded and queried,
-  # 15m of CPU on average and up to 50m. The chart sets GOMEMLIMIT to 90% of
-  # the limit.
+  # 15m of CPU on average and up to 50m; 270-365 MiB and 40-50m with both of
+  # the lab's dashboards open in a browser, refreshing every 5 s. The chart
+  # sets GOMEMLIMIT to 90% of the limit.
   resources:
     requests:
       cpu: 50m
