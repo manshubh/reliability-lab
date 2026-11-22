@@ -374,6 +374,12 @@ grafana:
           url: http://loki.monitoring:3100
           access: proxy
   grafana.ini:
+    server:
+      # Grafana compresses every response unless told not to, and allocates
+      # megabytes of buffers for each one: a single open dashboard, refreshed
+      # every 5 s, took it from 230 MiB to 600, and a few visits got it killed
+      # at the limit below. Compressing saves nothing on localhost.
+      enable_gzip: false
     # No calls home: the lab must behave the same with or without internet.
     analytics:
       reporting_enabled: false
