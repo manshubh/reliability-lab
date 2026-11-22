@@ -147,8 +147,8 @@ lint-python:
 lint-kubernetes:
 	@platform/check-manifests.sh
 
-.PHONY: test test-go test-python test-workflows
-test: test-go test-python test-workflows ## Run every test and repository check
+.PHONY: test test-go test-python test-workflows test-dashboards
+test: test-go test-python test-workflows test-dashboards ## Run every test and repository check
 
 test-go:
 	cd app && go test -race ./...
@@ -160,10 +160,20 @@ test-python:
 test-workflows:
 	$(PY) repo-checks workflows ../.github/workflows
 
+# The committed dashboards must be the ones the code generates: the code is
+# what gets edited, the JSON is what gets reviewed and deployed.
+test-dashboards:
+	$(PY) dashboards check ../reliability/dashboards
+
+.PHONY: dashboards
+dashboards: | require-tools ## Write the Grafana dashboards' JSON from their code in tools/dashboards
+	$(PY) dashboards write ../reliability/dashboards
+
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
-	lint-go lint-python lint-kubernetes test-go test-python test-workflows: | require-tools
+	lint-go lint-python lint-kubernetes test-go test-python test-workflows \
+	test-dashboards: | require-tools
 
 .PHONY: pr
 pr: lint test ## Run exactly what the pull request check runs
