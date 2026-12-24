@@ -2,7 +2,7 @@
 
 A small production-like system that breaks itself on purpose, recovers, and publishes what happened.
 
-> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics, alerts and logs, its database and the services behind the gateway work. This README grows as each part lands.
+> **Under construction.** For now, the repository checks, the local cluster, its gateway, its metrics, alerts and logs, its database and the services behind the gateway work, on a laptop and on GitHub's runners. This README grows as each part lands.
 
 ## What it will do
 
@@ -41,7 +41,7 @@ Folders appear as their first content lands.
 | `reliability/` | The Grafana dashboards. Later, SLO definitions, the source of truth, and the alerts generated from them. |
 | `experiments/` | One data file per failure experiment. |
 | `load/` | Traffic profiles. |
-| `tools/` | Python tools in one uv workspace: checks, dashboard generator, game day runner, report builder. |
+| `tools/` | Python tools in one uv workspace: checks, alert sink, dashboard generator, resource measurements, game day runner, report builder. |
 | `site/` | Static site templates. The built site is never committed. |
 | `docs/` | Architecture, runbooks and postmortems. |
 | `.github/workflows/` | CI. Every step calls a make target, so CI and a laptop run the same thing. |
@@ -296,11 +296,15 @@ It also records how long the last `make up` took, step by step. That is a setup 
 make down && make up && make budget
 ```
 
+### On GitHub's runners
+
+The workflow [`smoke`](.github/workflows/smoke.yml), started by hand from the Actions tab, does all of it on two fresh runners, one x64 and one arm64: `make up`, `make smoke`, `make budget`, and `make down` at the end. The summary appears on the run's page, a missed target as a warning, and each runner's `evidence/` folder is kept as an artifact, whether the run passed or failed. To try again after a failure, start a new run, or re-run only the failed jobs: "Re-run all jobs" makes GitHub delete the artifacts of the attempt before. A runner starts with empty image caches, so it downloads every image. Two runs never get quite the same machine, so compare several before you trust a difference.
+
 ### When a run fails
 
 `make snapshot` saves what the lab looks like into `evidence/<run>/snapshot/`: its nodes, pods and events, the description and the logs of every pod that isn't healthy, the logs of the services and the gateway in any case, the containers, the disk and the memory of the machine, the errors of the image caches, such as a registry's rate limit, and the steps of the last `make up`, down to the one it died in. It works on a lab in any state, half-built or not there at all, and never saves a Secret.
 
-`make rehearse` does a whole run on this machine: **it deletes the running lab**, then makes a new one, checks it and measures it, up to the first failure. Whatever happened, it then takes a snapshot, deletes the lab, and says which stage failed. The image caches keep their contents.
+`make rehearse` does what the workflow does, on this machine: **it deletes the running lab**, then makes a new one, checks it and measures it, up to the first failure. Whatever happened, it then takes a snapshot, deletes the lab, and says which stage failed. The image caches keep their contents.
 
 ## Contributing
 
