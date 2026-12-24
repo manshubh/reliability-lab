@@ -76,7 +76,7 @@ def test_a_sigterm_leaves_no_k6_behind(
     stand_in: Callable[[str, str], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
-    stand_in("k6", f'echo $$ >"{tmp_path}/pid"\nkill -TERM $PPID\nexec sleep 60')
+    stand_in("k6", f'echo $$ >"{tmp_path}/pid"\nkill -TERM $PPID\nexec /bin/sleep 60')
     with pytest.raises(SystemExit, match="stopped before the end"):
         main(["baseline.js", str(tmp_path), "--minutes=2"])
     with pytest.raises(ProcessLookupError):

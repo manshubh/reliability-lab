@@ -11,7 +11,8 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, 
     """Puts a shell script in the place of a command, and hides the real ones."""
     folder = tmp_path / "bin"
     folder.mkdir()
-    monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+    # Nothing else, not even /usr/bin: that is where Linux has the real docker.
+    monkeypatch.setenv("PATH", str(folder))
 
     def write(command: str, script: str) -> None:
         file = folder / command
