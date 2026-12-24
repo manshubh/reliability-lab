@@ -21,6 +21,11 @@ export PATH := $(shell mise bin-paths 2>/dev/null | tr '\n' ':')$(PATH)
 # uv must use the Python that mise installed, never download its own.
 export UV_PYTHON_DOWNLOADS := never
 
+# Unless told not to, k6 reports every run to its makers, and downloads a build
+# of itself with whatever extension a script imports, pinned by nobody.
+export K6_NO_USAGE_REPORT := true
+export K6_AUTO_EXTENSION_RESOLUTION := false
+
 # Helm and helmfile keep all their state (repositories, registry logins,
 # caches, plugins) in .cache/, which git ignores, rather than in your home
 # directory. Your own Helm setup can't change what the lab installs, and the
@@ -100,8 +105,8 @@ require-helm-diff: | require-tools
 
 ##@ Checks (each linter also runs alone, for example `make lint-go`)
 
-.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes lint-images
-lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes lint-images ## Run every linter
+.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes lint-images lint-load
+lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes lint-images lint-load ## Run every linter
 
 lint-yaml:
 	@$(call on_files,yamllint,'*.yml' '*.yaml',uv run --project tools --locked yamllint --strict)
@@ -160,6 +165,13 @@ lint-kubernetes:
 lint-images:
 	@platform/check-images.sh
 
+# Every k6 script loads, that is, k6 can read its code and its options. No
+# request is sent, so this needs no lab.
+lint-load:
+	@for f in $$($(call repo_files,'load/*.js')); do \
+		k6 inspect --env MINUTES=1 "$$f" >/dev/null || exit 1; echo "$$f loads"; \
+	done
+
 .PHONY: test test-go test-python test-workflows test-dashboards
 test: test-go test-python test-workflows test-dashboards ## Run every test and repository check
 
@@ -189,7 +201,7 @@ dashboards: | require-tools ## Write the Grafana dashboards' JSON from their cod
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
-	lint-go lint-python lint-kubernetes lint-images test-go test-python test-workflows \
+	lint-go lint-python lint-kubernetes lint-images lint-load test-go test-python test-workflows \
 	test-dashboards: | require-tools
 
 .PHONY: pr
