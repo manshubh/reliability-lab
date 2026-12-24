@@ -48,6 +48,10 @@ hadolint = "2.15.1"
 # platform/check-manifests.sh).
 kubeconform = "0.8.0"
 
+# Load. k6 sends the baseline traffic (see load/). It runs on this machine, not
+# in the cluster, so that what measures the lab outlives what breaks in it.
+k6 = "2.4.0"
+
 # Git hooks runner (optional; see README "Contributing")
 prek = "0.5.2"
 

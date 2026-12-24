@@ -149,6 +149,29 @@ url = "https://get.helm.sh/helm-v4.3.0-linux-amd64.tar.gz"
 checksum = "sha256:d3870437e1e95b67f8edbde964156c84a26503f560821d40c542441658934fba"
 url = "https://get.helm.sh/helm-v4.3.0-darwin-arm64.tar.gz"
 
+[[tools.k6]]
+version = "2.4.0"
+backend = "aqua:grafana/k6"
+specifiers = ["2.4.0"]
+
+[tools.k6."platforms.linux-arm64"]
+checksum = "sha256:7bb415f59d81ad649a86f6da6b3e1bd2e4e64e84909deef13e9bca70608abccb"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/grafana/k6/releases/assets/739591234"
+
+[tools.k6."platforms.linux-x64"]
+checksum = "sha256:5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/grafana/k6/releases/assets/739591241"
+
+[tools.k6."platforms.macos-arm64"]
+checksum = "sha256:5715745adf4e5ebc92965b26b7785e54e685a370466448cb587b383330a24f20"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-macos-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/k6/releases/assets/739591338"
+
 [[tools.kind]]
 version = "0.33.0"
 backend = "aqua:kubernetes-sigs/kind"
