@@ -6,9 +6,11 @@
 # worker pod is deleted, as a rollout would, and once the pod is gone and
 # `kubectl logs` can't read it any more, its last line is found in Loki by
 # the pod's name. Then the services' lines, the deleted pod's among them,
-# are checked for a severity, set by the collector from their JSON. Last, it
+# are checked for a severity, set by the collector from their JSON. Then it
 # waits until the worker is back to full strength and scraped, so the lab
-# is left as it was found.
+# is left as it was found. The last check is about the metrics, and is here
+# because it needs a pod that has just been made: Prometheus must count a new
+# counter from 0.
 #
 # `make smoke` runs it last, after platform/observability/smoke.sh: deleting
 # a pod must not disturb the checks of what the metrics saw. It prints one
@@ -249,6 +251,44 @@ check_restored() {
   pass "$VICTIM: back to $want ready replica(s), every one scraped"
 }
 
+# prometheus QUERY: the value of a PromQL QUERY that finds one series, NaN when
+# it finds none.
+prometheus() {
+  k get --raw "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/query?query=$(urlencode "scalar($1)")" |
+    sed -n 's/.*"result":\[[^,]*,"\([^"]*\)"\].*/\1/p'
+}
+
+# A counter only exists once it has counted something, and by the first scrape
+# after that it may be at 5. A rate compares two readings, so without a 0
+# before that 5 it would never show those five. Prometheus stores the 0 because
+# of a feature flag (see kube-prometheus-stack-values.yaml), which any new
+# version may change, so this looks at what is really stored. It takes a
+# counter that is sure to be new, on any lab and in every run: the new pod's,
+# of requests for pages that don't exist. Nobody has sent it one before.
+check_new_counter() {
+  local pod series i first last="" start=$SECONDS
+  pod=$(k --namespace app get pods --selector "app.kubernetes.io/name=$VICTIM" \
+    --sort-by=.metadata.creationTimestamp --output jsonpath='{.items[-1:].metadata.name}') || pod=""
+  for i in 1 2 3 4 5; do
+    # A 404, which kubectl takes for a failure.
+    k get --raw "/api/v1/namespaces/app/pods/$pod:8080/proxy/no-such-page-$i" >/dev/null 2>&1 || true
+  done
+  series="http_server_requests_total{job=\"$VICTIM\",pod=\"$pod\",route=\"unmatched\"}"
+  until last=$(prometheus "$series") && [ "$last" = 5 ]; do
+    if [ $((SECONDS - start)) -ge "$FOUND_DEADLINE_SECONDS" ]; then
+      fail "$VICTIM: Prometheus should count 5 requests in $series, and has ${last:-no answer} after ${FOUND_DEADLINE_SECONDS}s"
+      return
+    fi
+    sleep 1
+  done
+  first=$(prometheus "min_over_time(${series}[5m])") || first=""
+  if [ "$first" = 0 ]; then
+    pass "$VICTIM: a new counter in pod $pod went from 0 to 5 in Prometheus"
+  else
+    fail "$VICTIM: Prometheus first saw a new counter in pod $pod at ${first:-no value}, not at 0, so no rate shows what it counted before. Does Prometheus still have the feature flag created-timestamp-zero-ingestion?"
+  fi
+}
+
 echo "Loki"
 check_ready
 check_datasource
@@ -260,6 +300,8 @@ if [ "$LOKI_READY" = 1 ]; then
   check_killed_pod
   check_severity
   check_restored
+  echo "A new pod's counters"
+  check_new_counter
 else
   fail "not run: Loki isn't ready, so no pod is deleted"
 fi

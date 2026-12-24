@@ -167,6 +167,15 @@ prometheus:
     # 1-minute window needs several samples in it.
     scrapeInterval: 5s
     evaluationInterval: 5s
+    # Count a new counter from 0. The gateway has a counter for each status
+    # code, and the one for 503 doesn't exist before the first 503. If 20
+    # requests fail before the next scrape, Prometheus first sees it at 20, and
+    # as rate() and increase() compare two readings, they show no error at all.
+    # With this flag, Prometheus also reads when each counter was born, and
+    # stores a 0 for that moment. It is a feature flag, so any new version may
+    # change it or drop it: `make smoke` checks what is really stored.
+    enableFeatures:
+      - created-timestamp-zero-ingestion
     # Prometheus accepts pushed samples on /api/v1/write, so the load
     # generator can send its own measurements next to the gateway's.
     enableRemoteWriteReceiver: true
@@ -181,10 +190,10 @@ prometheus:
     # Data lives as long as the pod, on an emptyDir: a lab cluster is thrown
     # away after a run, and evidence leaves it through the run's reports,
     # not through Prometheus's disk. 12 hours covers a nightly run and a day
-    # on a laptop. Measured: about 4,500 samples a second (23,000 series
+    # on a laptop. Measured: about 6,400 samples a second (32,000 series
     # every 5 s). At Prometheus's usual 1-2 bytes a sample in its blocks,
-    # 12 hours take some 300 MB; the write-ahead log, which holds the last
-    # 2-3 hours at about 6 bytes a sample (measured), as much again.
+    # 12 hours take 300 to 550 MB; the write-ahead log, which holds the last
+    # 2-3 hours at about 6 bytes a sample (measured), 300 to 400 MB more.
     # retentionSize is the backstop if an experiment multiplies the series:
     # it counts the write-ahead log too, but can only delete finished
     # blocks, so it sits well below the emptyDir's sizeLimit, past which the
@@ -194,8 +203,8 @@ prometheus:
     storageSpec:
       emptyDir:
         sizeLimit: 2Gi
-    # Measured: 170-180 MiB with 24,000 head series, and 25-30m of CPU;
-    # 200-250 MiB while the API server's metrics were in (42,000 series).
+    # Measured, with 35,000 head series, at rest and under the baseline load:
+    # 200-220 MiB in a new pod, 240-290 MiB after some hours, and 30-40m of CPU.
     # The limit leaves room for queries over a whole run; Prometheus sets
     # GOMEMLIMIT from it, so Go collects garbage harder before the limit is
     # reached.

@@ -252,7 +252,8 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 # and completed. Their requests are the fresh traffic that the metrics
 # checks look for in Prometheus, counted from this time on. The logs'
 # checks come last: they delete a worker pod, then look for its last line
-# in Loki once the pod is gone, and wait for its replacement.
+# in Loki once the pod is gone, and wait for its replacement, which shows
+# whether Prometheus counts a new counter from 0.
 # Each part runs only if the one before passed.
 smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, what the metrics saw, the alerts' path, and that a deleted pod's logs outlive it
 	@since=$$(date +%s) && platform/data/smoke.sh && platform/gateway/smoke.sh && \
