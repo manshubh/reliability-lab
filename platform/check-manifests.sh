@@ -28,15 +28,7 @@ mkdir -p "$CACHE"
 for tool in kubectl kubeconform; do
   command -v "$tool" >/dev/null || die "$tool isn't on PATH. Run this through 'make lint-kubernetes'."
 done
-
-# The platform's manifests: every YAML file under platform/ (tracked, or new
-# and not ignored) except those that aren't Kubernetes objects: Helm values,
-# helmfile's and our own pin files, and kind's cluster configuration.
-platform_manifests() {
-  git -C "$ROOT" ls-files --cached --others --exclude-standard -- 'platform/*.yaml' |
-    { grep -v -E '(-values|/helmfile|/versions|/cluster/kind)\.yaml$' || true; } |
-    while read -r f; do if [ -e "$ROOT/$f" ]; then echo "$ROOT/$f"; fi; done
-}
+cd "$ROOT"
 
 # The app's manifests as make up renders them, before ko writes in the image
 # digests (an image reference is just a string to the schema): the services

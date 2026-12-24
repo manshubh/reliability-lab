@@ -92,8 +92,8 @@ require-helm-diff: | require-tools
 
 ##@ Checks (each linter also runs alone, for example `make lint-go`)
 
-.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes
-lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes ## Run every linter
+.PHONY: lint lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes lint-images
+lint: lint-yaml lint-markdown lint-links lint-shell lint-executable lint-docker lint-workflows lint-editorconfig lint-go lint-python lint-kubernetes lint-images ## Run every linter
 
 lint-yaml:
 	@$(call on_files,yamllint,'*.yml' '*.yaml',uv run --project tools --locked yamllint --strict)
@@ -147,6 +147,11 @@ lint-python:
 lint-kubernetes:
 	@platform/check-manifests.sh
 
+# Every image, those in the rendered charts included, is pinned by digest. The
+# first run downloads the charts into .cache/.
+lint-images:
+	@platform/check-images.sh
+
 .PHONY: test test-go test-python test-workflows test-dashboards
 test: test-go test-python test-workflows test-dashboards ## Run every test and repository check
 
@@ -172,7 +177,7 @@ dashboards: | require-tools ## Write the Grafana dashboards' JSON from their cod
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
-	lint-go lint-python lint-kubernetes test-go test-python test-workflows \
+	lint-go lint-python lint-kubernetes lint-images test-go test-python test-workflows \
 	test-dashboards: | require-tools
 
 .PHONY: pr

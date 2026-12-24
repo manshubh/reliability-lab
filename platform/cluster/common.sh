@@ -102,6 +102,20 @@ pin() {
   echo "$value"
 }
 
+# repo_files PATTERN: the repository's files that match PATTERN, tracked, or
+# new and not ignored, one per line, relative to the repository root.
+repo_files() {
+  git -C "$ROOT" ls-files --cached --others --exclude-standard -- "$1" |
+    while read -r f; do if [ -e "$ROOT/$f" ]; then echo "$f"; fi; done
+}
+
+# The platform's manifests: every YAML file under platform/ except those that
+# aren't Kubernetes objects: Helm values, helmfile's and our own pin files,
+# and kind's cluster configuration.
+platform_manifests() {
+  repo_files 'platform/*.yaml' | { grep -v -E '(-values|/helmfile|/versions|/cluster/kind)\.yaml$' || true; }
+}
+
 # One field manager for every server-side apply, run after run, whichever
 # script applies. Two managers setting the same fields would conflict.
 FIELD_MANAGER=lab

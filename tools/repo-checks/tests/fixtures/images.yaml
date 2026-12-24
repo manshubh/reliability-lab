@@ -1,0 +1,61 @@
+# What the charts render to, cut down to every way an image is named. The
+# ones called bad have no digest.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: operator
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: init
+          image: example.com/bad-init:1.0
+      containers:
+        - name: operator
+          image: example.com/operator:1.0@sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
+          args:
+            - --log-level=info
+            - --prometheus-config-reloader=example.com/bad-reloader:1.0
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Prometheus
+metadata:
+  name: lab
+spec:
+  image: example.com/bad-prometheus:1.0
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: orders-db
+spec:
+  imageName: example.com/bad-postgres:18
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ours
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: ko://reliability-lab/app/cmd/api
+        - name: alert-sink
+          image: localhost:5001/alert-sink
+---
+# A schema with a field called image, and a bare = among the values of
+# another, as the Prometheus Operator's have.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: things.example.com
+spec:
+  versions:
+    - schema:
+        properties:
+          image: text
+          matchType:
+            enum:
+              - "!="
+              - =
