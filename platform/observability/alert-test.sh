@@ -141,8 +141,8 @@ check_runbook() {
 # fires, they must count it.
 check_alert_panels() {
   local queries panel expr query value
-  if ! queries=$(cd "$ROOT/tools" && uv run --locked dashboards queries | grep $'^Journeys\tAlerts '); then
-    fail "couldn't list the alert panels' queries (uv run dashboards queries, in tools/)"
+  if ! queries=$(cd "$ROOT/tools" && uv run --locked dashboards queries --slos "$ROOT/reliability/slos" | grep $'^Journeys\tAlerts '); then
+    fail "couldn't list the alert panels' queries (uv run dashboards queries --slos ../reliability/slos, in tools/)"
     return
   fi
   while IFS=$'\t' read -r _ panel expr; do

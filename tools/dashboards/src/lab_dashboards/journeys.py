@@ -29,9 +29,13 @@ from lab_dashboards.panels import (
     quantile,
     with_limit,
 )
-from lab_dashboards.thresholds import JOURNEYS, ORDER_COMPLETION_SECONDS
+from lab_slos.files import Latency, Slo
 
+# In the order a user takes them, which is also the order of their lines.
 COLORS = {"browse": BLUE, "view-order": AQUA, "place-order": ORANGE}
+
+# An order should be completed this soon after it is placed.
+ORDER_COMPLETION_SECONDS = 30
 
 # The gateway's series for the journeys' routes, and no other route's.
 OF_A_JOURNEY = 'journey!=""'
@@ -43,8 +47,13 @@ OF_A_JOURNEY = 'journey!=""'
 FIRING = 'ALERTS{alertstate="firing"}'
 
 
-def panels() -> Sequence[Panel]:
+def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
     """In reading order: left to right, then down. Widths add up to 24 per row."""
+    thresholds_ms = {
+        slo.journey: slo.indicator.threshold_ms
+        for slo in slos
+        if isinstance(slo.indicator, Latency)
+    }
     return [
         number(
             "Alerts now",
@@ -141,12 +150,13 @@ def panels() -> Sequence[Panel]:
             queries=[
                 Query(
                     f"sum(rate(traefik_router_request_duration_seconds_bucket"
-                    f'{{journey="{j.name}",le="{j.fast_seconds}"}}[1m]))'
+                    f'{{journey="{journey}",le="{thresholds_ms[journey] / 1000}"}}[1m]))'
                     f" / sum(rate(traefik_router_request_duration_seconds_count"
-                    f'{{journey="{j.name}"}}[1m]))',
-                    f"{j.name} under {j.fast_seconds * 1000:.0f} ms",
+                    f'{{journey="{journey}"}}[1m]))',
+                    f"{journey} under {thresholds_ms[journey]} ms",
                 )
-                for j in JOURNEYS
+                for journey in COLORS
+                if journey in thresholds_ms
             ],
             colors=COLORS,
             axis_to=1,

@@ -25,11 +25,12 @@ How to read them:
 - **Rates are over the last minute, always.** Grafana's usual window grows as you zoom out, so the same moment would read differently at each zoom. Here it doesn't, and a spike shorter than a minute shows as a lower bump a minute long.
 - **0% errors is a measurement, a gap is not.** A ratio or a latency with no requests in the last minute has nothing to measure, so the line has a gap.
 - **Percentiles are estimates.** They are read from histogram buckets, so they are only as fine as those: payments-sim answers in about 50 ms, and its p99 reads 99.5 ms, as its bucket ends at 100 ms. "Fast enough" is exact, because each threshold is a bucket's edge.
+- **"Fast enough" isn't the latency SLO.** The panel has the SLO's threshold, but counts every answer, the 5xx included. Those often come fast, so it can stay near 100% while nobody is served. Read it next to "Errors by journey".
 - **An order can fail without a single failed request.** Placing it only stores it; the charge comes later. With payments-sim refusing every charge, all the panels about requests stay healthy. "Pending orders" and "Oldest pending order" climb, and "Order completion time" stops, since it only sees orders that complete.
 
 The dashboards are code, in `tools/dashboards`: Python, with Grafana's [Foundation SDK](https://github.com/grafana/grafana-foundation-sdk). The JSON it generates is committed in `reliability/dashboards`, so a change shows in review as the dashboard it makes. Grafana lets you try a change with "Make editable", but can't save it: these dashboards come from files. To change a panel:
 
-1. Edit it in `tools/dashboards/src/lab_dashboards/journeys.py` or `services.py`. To add one, copy a panel like it. Each journey's latency threshold is in `thresholds.py`.
+1. Edit it in `tools/dashboards/src/lab_dashboards/journeys.py` or `services.py`. To add one, copy a panel like it. The limits of "Fast enough" come from the [SLO files](slos.md): to change one, change it there.
 2. Run `make dashboards`, which writes the JSON. `make test` fails if the two differ.
 3. Run `make up`, which loads it into Grafana, then `make smoke`, which runs every panel's query and fails on one that returns nothing, as a misspelt metric does.
 

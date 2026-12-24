@@ -9,13 +9,15 @@ from typing import Any
 
 import pytest
 
-from lab_dashboards.generate import DASHBOARDS, render
-from lab_dashboards.thresholds import JOURNEYS
+from lab_dashboards.generate import dashboards, queries, render
+from lab_dashboards.journeys import COLORS
+from lab_slos.files import Latency, Slo, load
 
 REPO = Path(__file__).parents[3]
 
 BOARDS: dict[str, dict[str, Any]] = {
-    name: json.loads(render(build())) for name, build in DASHBOARDS.items()
+    name: json.loads(render(dashboard))
+    for name, dashboard in dashboards(load(REPO / "reliability/slos")).items()
 }
 PANELS = [
     pytest.param(panel, id=f"{board['title']}: {panel['title']}")
@@ -96,18 +98,23 @@ def test_dashboards_cannot_be_edited_in_grafana() -> None:
 def test_every_dashboard_gets_a_configmap() -> None:
     # One that isn't listed here is generated and checked, but never loaded.
     kustomization = (REPO / "reliability/dashboards/kustomization.yaml").read_text()
-    assert set(re.findall(r"^      - (.+\.json)$", kustomization, re.MULTILINE)) == set(DASHBOARDS)
+    assert set(re.findall(r"^      - (.+\.json)$", kustomization, re.MULTILINE)) == set(BOARDS)
 
 
-def test_journeys_are_the_gateways() -> None:
+def test_every_journey_is_on_the_dashboard() -> None:
+    # One that isn't in COLORS would get no line on the panel "Fast enough".
     routes = (REPO / "app/deploy/base/routes.yaml").read_text()
-    assert {j.name for j in JOURNEYS} == set(re.findall(r"^  name: (.+)$", routes, re.MULTILINE))
+    assert set(COLORS) == set(re.findall(r"^  name: (.+)$", routes, re.MULTILINE))
 
-    values = (REPO / "platform/gateway/traefik-values.yaml").read_text()
-    buckets = re.search(r'^ +buckets: "(.+)"$', values, re.MULTILINE)
-    assert buckets
-    edges = {float(edge) for edge in buckets.group(1).split(",")}
-    assert {j.fast_seconds for j in JOURNEYS} <= edges
+
+def test_fast_enough_takes_its_limits_from_the_slos() -> None:
+    slos = [
+        Slo("place-order-latency", "place-order", "It feels immediate.", Latency(100), 99),
+        Slo("browse-latency", "browse", "It is fast.", Latency(500), 99),
+    ]
+    first, second = [q.expr for q in queries(slos) if q.panel == "Fast enough"]
+    assert 'journey="browse",le="0.5"' in first
+    assert 'journey="place-order",le="0.1"' in second
 
 
 def repeated(values: Any) -> list[Any]:

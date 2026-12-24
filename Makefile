@@ -183,7 +183,8 @@ test-go:
 	cd app && go test -race -count=1 ./...
 
 # Every SLO file is complete, its journey has a route, and its threshold is one
-# the gateway can measure.
+# the gateway can measure. This comes before test-python, where the dashboards'
+# tests read the same files: a mistake in one is reported here, and plainly.
 test-slos:
 	$(PY) slos check ../reliability/slos --routes ../app/deploy/base/routes.yaml \
 		--gateway ../platform/gateway/traefik-values.yaml
@@ -195,14 +196,15 @@ test-python:
 test-workflows:
 	$(PY) repo-checks workflows ../.github/workflows
 
-# The committed dashboards must be the ones the code generates: the code is
-# what gets edited, the JSON is what gets reviewed and deployed.
+# The committed dashboards must be the ones the code generates, with the limits
+# in the SLO files: those are what gets edited, the JSON is what gets reviewed
+# and deployed.
 test-dashboards:
-	$(PY) dashboards check ../reliability/dashboards
+	$(PY) dashboards check ../reliability/dashboards --slos ../reliability/slos
 
 .PHONY: dashboards
-dashboards: | require-tools ## Write the Grafana dashboards' JSON from their code in tools/dashboards
-	$(PY) dashboards write ../reliability/dashboards
+dashboards: | require-tools ## Write the Grafana dashboards' JSON from their code in tools/dashboards and the SLO files
+	$(PY) dashboards write ../reliability/dashboards --slos ../reliability/slos
 
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.

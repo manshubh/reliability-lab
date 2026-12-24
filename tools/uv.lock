@@ -127,10 +127,14 @@ version = "0.1.0"
 source = { editable = "dashboards" }
 dependencies = [
     { name = "grafana-foundation-sdk" },
+    { name = "lab-slos" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "grafana-foundation-sdk", specifier = "==0.0.22" }]
+requires-dist = [
+    { name = "grafana-foundation-sdk", specifier = "==0.0.22" },
+    { name = "lab-slos", editable = "slos" },
+]
 
 [[package]]
 name = "lab-load"

@@ -18,14 +18,15 @@ from grafana_foundation_sdk.models import dashboard as models
 
 from lab_dashboards import journeys, services
 from lab_dashboards.panels import Panel
+from lab_slos.files import Slo
 
 
-def journeys_dashboard() -> models.Dashboard:
+def journeys_dashboard(slos: Sequence[Slo]) -> models.Dashboard:
     return _dashboard(
         "lab-journeys",
         "Journeys",
         "Are users OK? Every journey, measured at the gateway, and the orders after it.",
-        journeys.panels(),
+        journeys.panels(slos),
         link=("Services: if not, why?", "lab-services"),
     )
 
@@ -41,11 +42,12 @@ def services_dashboard() -> models.Dashboard:
     )
 
 
-# File name to dashboard: what `write` writes and `check` expects.
-DASHBOARDS = {
-    "journeys.json": journeys_dashboard,
-    "services.json": services_dashboard,
-}
+def dashboards(slos: Sequence[Slo]) -> dict[str, models.Dashboard]:
+    """File name to dashboard: what `write` writes and `check` expects."""
+    return {
+        "journeys.json": journeys_dashboard(slos),
+        "services.json": services_dashboard(),
+    }
 
 
 def _dashboard(
@@ -95,29 +97,30 @@ def render(dashboard: models.Dashboard) -> str:
     return text + "\n"
 
 
-def write(directory: Path) -> list[Path]:
+def write(directory: Path, slos: Sequence[Slo]) -> list[Path]:
     """Write every dashboard's file into directory, and return their paths."""
     paths = []
-    for name, build in DASHBOARDS.items():
+    for name, dashboard in dashboards(slos).items():
         path = directory / name
-        path.write_text(render(build()), encoding="utf-8")
+        path.write_text(render(dashboard), encoding="utf-8")
         paths.append(path)
     return paths
 
 
-def check(directory: Path) -> Iterator[str]:
+def check(directory: Path, slos: Sequence[Slo]) -> Iterator[str]:
     """Yield one message per file in directory that isn't what `write` would write."""
-    for name, build in DASHBOARDS.items():
+    expected = dashboards(slos)
+    for name, dashboard in expected.items():
         path = directory / name
         if not path.is_file():
             yield f"{path} is missing"
             continue
-        committed, generated = path.read_text(encoding="utf-8"), render(build())
+        committed, generated = path.read_text(encoding="utf-8"), render(dashboard)
         if committed != generated:
             changes = _first_changes(committed, generated)
             yield f"{path} differs from what the code generates:\n{changes}"
     for path in sorted(directory.glob("*.json")):
-        if path.name not in DASHBOARDS:
+        if path.name not in expected:
             yield f"{path} comes from no dashboard in the code: delete it, or generate it"
 
 
@@ -141,14 +144,14 @@ class PanelQuery:
     expr: str
 
 
-def queries() -> Iterator[PanelQuery]:
+def queries(slos: Sequence[Slo]) -> Iterator[PanelQuery]:
     """Yield every query of every panel, as the JSON has it."""
-    for build in DASHBOARDS.values():
-        dashboard = json.loads(render(build()))
-        for panel in dashboard["panels"]:
+    for dashboard in dashboards(slos).values():
+        board = json.loads(render(dashboard))
+        for panel in board["panels"]:
             for target in panel["targets"]:
                 yield PanelQuery(
-                    dashboard=dashboard["title"],
+                    dashboard=board["title"],
                     panel=panel["title"],
                     expr=target["expr"],
                 )

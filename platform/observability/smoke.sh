@@ -344,8 +344,8 @@ check_grafana() {
 # this can't tell whether they would show an alert. `make alert-test` does.
 check_panels() {
   local queries dashboard panel expr value checked=0 failed=$FAILURES start=$SECONDS
-  if ! queries=$(cd "$ROOT/tools" && uv run --locked dashboards queries); then
-    fail "couldn't list the panels' queries (uv run dashboards queries, in tools/)"
+  if ! queries=$(cd "$ROOT/tools" && uv run --locked dashboards queries --slos "$ROOT/reliability/slos"); then
+    fail "couldn't list the panels' queries (uv run dashboards queries --slos ../reliability/slos, in tools/)"
     return
   fi
   while IFS=$'\t' read -r dashboard panel expr; do
