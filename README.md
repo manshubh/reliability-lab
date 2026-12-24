@@ -43,7 +43,7 @@ Folders appear as their first content lands.
 | `load/` | Traffic profiles. |
 | `tools/` | Python tools in one uv workspace: checks, alert sink, dashboard generator, resource measurements, game day runner, report builder. |
 | `site/` | Static site templates. The built site is never committed. |
-| `docs/` | Architecture, runbooks and postmortems. |
+| `docs/` | Architecture, runbooks, postmortems and the measured resource budget. |
 | `.github/workflows/` | CI. Every step calls a make target, so CI and a laptop run the same thing. |
 
 ## Quick start
@@ -287,6 +287,8 @@ Two targets say how much of the machine must stay free with the lab at rest, for
 
 - **At least 30% of the memory.** What Linux calls available, of the memory of Docker's machine: on macOS, that is the VM.
 - **At least 20% of the CPU.** What is neither busy nor stolen, that is, given to another machine by the host they share. Busy is the time spent working, added up. It isn't "100% minus idle", since the idle counter of OrbStack's VM runs slow, and would make the lab look several times busier than it is.
+
+Both are met with room to spare, on GitHub's runners and on a laptop: [the measured budget](docs/budget.md).
 
 A missed target is reported and fails nothing. The command fails only when it can't measure, as when a query to Prometheus returns nothing.
 
