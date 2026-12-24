@@ -1,0 +1,20 @@
+# What answer.json was recorded from, together with a second file.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orders
+  namespace: monitoring
+spec:
+  groups:
+    - name: orders
+      rules:
+        - record: orders:bad_ratio
+          # Prometheus writes this without the break, and with code first.
+          expr: |-
+            sum(rate(traefik_router_requests_total{journey="place-order",code=~"5.."}[30s]))
+              / sum(rate(traefik_router_requests_total{journey="place-order"}[30s]))
+        - alert: OrdersFail
+          expr: orders:bad_ratio > 0.01
+          keep_firing_for: 15s
+          labels: {severity: page}
+          annotations: {summary: Orders fail.}

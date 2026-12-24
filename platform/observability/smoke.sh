@@ -6,11 +6,12 @@
 # charges), their calls to each other by peer (api to orders, the worker to
 # payments-sim), and the worker this run's completed order; both Postgres
 # instances report through their exporter, and the primary reports the
-# order queue and the late orders; no alert fires and no alerting rule is
-# loaded but the test alert's (a healthy lab must fire none); an alert would
-# be delivered, as far as that can be told without firing one: the alert
-# sink is ready, Alertmanager sends to it, no delivery failed, and every
-# alert it has a record of has ended; and Grafana answers on its host port
+# order queue and the late orders; no alert fires (a healthy lab must fire
+# none), Prometheus runs the lab's alerting rules as the files have them and no
+# others, and every SLO is measured; an alert would be delivered, as far as
+# that can be told without firing one: the alert sink is ready, Alertmanager
+# sends to it, no delivery failed, and every alert it has a record of has
+# ended; and Grafana answers on its host port
 # with a working Prometheus data source, the CloudNativePG dashboard and the
 # lab's own two, every panel of which gets data from Prometheus.
 #
@@ -237,9 +238,33 @@ check_queue() {
   fi
 }
 
+# rules_problems: print how the rules Prometheus runs differ from the files
+# they come from, one line per rule, and fail if they do.
+rules_problems() {
+  local answer
+  if ! answer=$(prometheus /api/v1/rules); then
+    echo "couldn't read the rules"
+    return 1
+  fi
+  (cd "$ROOT/tools" && uv run --locked slos check-loaded --no-other-alerts "${ALERT_RULES[@]}" \
+    <<<"$answer" 2>&1 >/dev/null)
+}
+
 # A firing alert is an ALERTS series with alertstate="firing".
+#
+# That none fires says little about rules that couldn't: a limit from an older
+# version of the file, a rule that fails, an SLO whose query matches nothing.
+# So what Prometheus runs is compared with the files, and each SLO must have a
+# share of bad answers. The longest window is the one that still has this
+# run's requests in it. A rule may fail while a pod is replaced, and works
+# again at its next evaluation, so this has a deadline too.
+#
+# On a fresh cluster, this run's few requests may each start a counter of their
+# own. A share only sees them because Prometheus counts a new counter from 0
+# (the flag created-timestamp-zero-ingestion in kube-prometheus-stack-values.yaml).
+# Otherwise it would be born at 1, never rise, and leave the SLO without a value.
 check_alerts() {
-  local series alerts alert rules
+  local series alerts alert problems problem loaded="" file slo value start=$SECONDS
   if ! series=$(prometheus "/federate?match%5B%5D=$(urlencode 'ALERTS{alertstate="firing"}')"); then
     fail "couldn't read the ALERTS series"
   else
@@ -249,18 +274,29 @@ check_alerts() {
     fi
     for alert in $alerts; do fail "alert firing: $alert"; done
   fi
-  # The one alerting rule the lab loads is the switch behind `make
-  # alert-test`. In the rules API, a rule starts with its state and its name.
-  if ! rules=$(prometheus "/api/v1/rules?type=alert"); then
-    fail "couldn't read the rules"
-    return
-  fi
-  rules=$({ grep -o '"state":"[a-z]*","name":"[^"]*"' || true; } <<<"$rules" | sed 's/.*:"\(.*\)"/\1/')
-  if [ "$rules" = AlertPathTest ]; then
-    pass "the only alerting rule loaded is the test alert's, AlertPathTest"
+  until problems=$(rules_problems) && loaded=yes; do
+    [ $((SECONDS - start)) -lt "$DEADLINE_SECONDS" ] || break
+    sleep 2
+  done
+  if [ -n "$loaded" ]; then
+    pass "Prometheus runs the lab's alerts as their files have them, and no others"
   else
-    fail "alerting rules loaded: ${rules//$'\n'/, }; the lab expects AlertPathTest and no other"
+    while read -r problem; do fail "rules: $problem"; done <<<"$problems"
   fi
+  # An SLO's file has its name.
+  for file in "$ROOT"/reliability/slos/*.yaml; do
+    slo=$(basename "$file" .yaml)
+    value=$(scalar "slo:bad_ratio:rate12m{slo=\"$slo\"}") || value=""
+    while [ "$value" = NaN ] && [ $((SECONDS - start)) -lt "$DEADLINE_SECONDS" ]; do
+      sleep 2
+      value=$(scalar "slo:bad_ratio:rate12m{slo=\"$slo\"}") || value=""
+    done
+    # NaN when there is no such series, and when there were no requests.
+    case $value in
+      NaN | "") fail "$slo: slo:bad_ratio:rate12m has no value, so its alerts can't fire" ;;
+      *) pass "$slo: is measured (slo:bad_ratio:rate12m is $value)" ;;
+    esac
+  done
 }
 
 # The way an alert would take, checked without sending one: a made-up

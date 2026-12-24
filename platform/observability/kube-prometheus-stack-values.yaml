@@ -109,8 +109,8 @@ prometheusOperator:
   # The operator's admission webhook checks PrometheusRules and
   # AlertmanagerConfigs as they are applied. It needs a TLS certificate,
   # which the chart makes with two Jobs on every install and upgrade. The
-  # lab's own rules are to be checked with promtool in the pull request check
-  # instead, before they reach the cluster.
+  # SLOs' alerts are tested with promtool in the pull request check instead,
+  # before they reach the cluster, and make up waits until Prometheus runs them.
   admissionWebhooks:
     enabled: false
   # The operator's own TLS reuses the webhook's certificate, which no longer
@@ -163,8 +163,8 @@ prometheus:
       tag: v3.15.0-distroless
       sha: b2a413d5a03ea6a76782a508d1c7947440bba3b973931a25676e278431891b01
     # Every 5 s rather than the usual 30 s or 1 m. The lab's alerts use
-    # windows compressed from hours to minutes, and a burn-rate over a
-    # 1-minute window needs several samples in it.
+    # windows compressed from hours to minutes, and a burn rate over the
+    # shortest, 30 s, needs several samples in it.
     scrapeInterval: 5s
     evaluationInterval: 5s
     # Count a new counter from 0. The gateway has a counter for each status

@@ -1,0 +1,93 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "orders",
+        "file": "orders.rules.yaml",
+        "rules": [
+          {
+            "name": "orders:bad_ratio",
+            "query": "sum(rate(traefik_router_requests_total{code=~\"5..\",journey=\"place-order\"}[30s])) / sum(rate(traefik_router_requests_total{journey=\"place-order\"}[30s]))",
+            "labels": {},
+            "health": "ok",
+            "evaluationTime": 0.001997584,
+            "lastEvaluation": "2026-12-24T14:46:35.129686Z",
+            "type": "recording"
+          },
+          {
+            "state": "firing",
+            "name": "OrdersFail",
+            "query": "orders:bad_ratio > 0.01",
+            "duration": 0,
+            "keepFiringFor": 15,
+            "labels": {
+              "severity": "page"
+            },
+            "annotations": {
+              "summary": "Orders fail."
+            },
+            "alerts": [
+              {
+                "labels": {
+                  "alertname": "OrdersFail",
+                  "severity": "page"
+                },
+                "annotations": {
+                  "summary": "Orders fail."
+                },
+                "state": "firing",
+                "activeAt": "2026-12-24T14:46:30.127982469Z",
+                "value": "1.6666666666666666e-01"
+              }
+            ],
+            "health": "ok",
+            "evaluationTime": 0.002966375,
+            "lastEvaluation": "2026-12-24T14:46:35.131695Z",
+            "type": "alerting"
+          }
+        ],
+        "interval": 5,
+        "limit": 0,
+        "evaluationTime": 0.005010958,
+        "lastEvaluation": "2026-12-24T14:46:35.129655Z"
+      },
+      {
+        "name": "others",
+        "file": "others.rules.yaml",
+        "rules": [
+          {
+            "name": "others:broken",
+            "query": "traefik_router_requests_total * on () traefik_router_requests_total",
+            "labels": {},
+            "health": "err",
+            "lastError": "found duplicate series for the match group {} on the right hand-side of the operation: [{__name__=\"traefik_router_requests_total\", code=\"200\", instance=\"127.0.0.1:19591\", job=\"t\", journey=\"browse\"}, {__name__=\"traefik_router_requests_total\", code=\"200\", instance=\"127.0.0.1:19591\", job=\"t\", journey=\"place-order\"}];many-to-many matching not allowed: matching labels must be unique on one side",
+            "evaluationTime": 0.000268542,
+            "lastEvaluation": "2026-12-24T14:46:38.136832Z",
+            "type": "recording"
+          },
+          {
+            "state": "inactive",
+            "name": "SomethingElse",
+            "query": "vector(1) > 2",
+            "duration": 0,
+            "keepFiringFor": 0,
+            "labels": {
+              "severity": "ticket"
+            },
+            "annotations": {},
+            "alerts": [],
+            "health": "ok",
+            "evaluationTime": 4.3792e-05,
+            "lastEvaluation": "2026-12-24T14:46:38.137114Z",
+            "type": "alerting"
+          }
+        ],
+        "interval": 5,
+        "limit": 0,
+        "evaluationTime": 0.000356125,
+        "lastEvaluation": "2026-12-24T14:46:38.136803Z"
+      }
+    ]
+  }
+}

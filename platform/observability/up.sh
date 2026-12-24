@@ -3,9 +3,10 @@
 # cluster: namespace monitoring, the Prometheus Operator's CRDs, the
 # kube-prometheus-stack chart (the operator, Prometheus, Alertmanager,
 # kube-state-metrics, node-exporter and Grafana), the alert sink that
-# Alertmanager sends every alert to, Loki, and the OpenTelemetry Collector on
-# every node, which sends every pod's logs to Loki. Each step changes only
-# what differs, so it is safe to run again at any time.
+# Alertmanager sends every alert to, the lab's alerting rules and dashboards,
+# Loki, and the OpenTelemetry Collector on every node, which sends every pod's
+# logs to Loki. Each step changes only what differs, so it is safe to run again
+# at any time.
 #
 # `make up` runs it after platform/cluster/up.sh and before
 # platform/gateway/up.sh. Each part's monitors (PodMonitor, ServiceMonitor)
@@ -80,9 +81,10 @@ install_stack() {
     --timeout="$PULL_TIMEOUT" prometheus/lab alertmanager/lab
 }
 
-# The rule behind `make alert-test`, the lab's only alerting rule.
-install_test_alert() {
-  apply_files "$OBSERVABILITY_DIR/alert-path-test.yaml"
+# The lab's alerting rules (see ALERT_RULES in common.sh). The chart's own are
+# all off.
+apply_alerts() {
+  apply_files "${ALERT_RULES[@]}"
 }
 
 # The lab's own dashboards, one ConfigMap each, for Grafana's sidecar to load.
@@ -156,17 +158,25 @@ wait_for_alert_route() {
   echo "    Alertmanager sends every alert to the alert sink"
 }
 
-# A rule reaches Prometheus as slowly as a monitor does.
-wait_for_test_alert() {
-  local answer start=$SECONDS
-  until answer=$(kubectl --context "$CONTEXT" get --raw \
-    "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/rules?rule_name%5B%5D=AlertPathTest" 2>/dev/null) &&
-    grep '"name":"AlertPathTest"' <<<"$answer" >/dev/null; do
+# A rule reaches Prometheus as slowly as a monitor does. Its name wouldn't tell
+# that it is there: after a target has changed, Prometheus still has the old
+# rule of the same name, with the old limit. So what Prometheus runs is
+# compared with the files, until it is what they say.
+wait_for_alerts() {
+  local answer problems start=$SECONDS
+  while :; do
+    answer=$(kubectl --context "$CONTEXT" get --raw \
+      "/api/v1/namespaces/monitoring/services/lab-prometheus:http-web/proxy/api/v1/rules" 2>/dev/null) || answer=""
+    if problems=$(cd "$ROOT/tools" && uv run --locked slos check-loaded "${ALERT_RULES[@]}" <<<"$answer" 2>&1); then
+      break
+    fi
     [ $((SECONDS - start)) -lt 180 ] ||
-      die "Prometheus hasn't loaded the rule AlertPathTest after 3 minutes. Check that platform/observability/alert-path-test.yaml is applied, and the operator's log: kubectl --context $CONTEXT --namespace monitoring logs deployment/prometheus-operator"
+      die "Prometheus still doesn't run the lab's alerts as their files have them after 3 minutes:
+$(head -n 5 <<<"$problems")
+If it refused them, its log says why: kubectl --context $CONTEXT --namespace monitoring logs prometheus-lab-0 prometheus. If it never got them, the operator's does: kubectl --context $CONTEXT --namespace monitoring logs deployment/prometheus-operator"
     sleep 2
   done
-  echo "    Prometheus has loaded the rule AlertPathTest"
+  echo "    Prometheus runs the lab's alerts as their files have them"
 }
 
 # Last, so that these waits overlap the rest: a new monitor takes a minute
@@ -197,13 +207,13 @@ step "install the Prometheus CRDs" install_operator_crds
 step "create Grafana's password" create_grafana_password
 step "install the alert sink" install_alert_sink
 step "install the metrics stack" install_stack
-step "install the test alert" install_test_alert
+step "apply the alerts" apply_alerts
 step "apply the dashboards" apply_dashboards
 step "install Loki" install_loki
 step "install the collector" install_collector
 step "wait for every node's logs" wait_for_logs
 step "wait for the alerts' route" wait_for_alert_route
-step "wait for the test alert's rule" wait_for_test_alert
+step "wait for the alerts' rules" wait_for_alerts
 step "wait for Prometheus's scrapes" wait_for_scrapes
 show_stack
 summary

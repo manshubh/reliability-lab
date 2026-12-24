@@ -1,11 +1,11 @@
-"""Command line entry point: ``slos check | write-alerts | check-alerts``."""
+"""Command line entry point: ``slos check | write-alerts | check-alerts | check-loaded``."""
 
 import argparse
 import difflib
 import sys
 from pathlib import Path
 
-from lab_slos import alert_tests, alerts, gateway
+from lab_slos import alert_tests, alerts, gateway, loaded
 from lab_slos.files import Slo, SloError, load
 
 
@@ -50,7 +50,20 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="where to put what promtool reads: each SLO's rules, and their tests",
     )
+    check_loaded = commands.add_parser(
+        "check-loaded",
+        help="fail unless Prometheus runs the rules in every FILE as they are written there; "
+        "its answer to /api/v1/rules comes on stdin",
+    )
+    check_loaded.add_argument("files", metavar="FILE", type=Path, nargs="+")
+    check_loaded.add_argument(
+        "--no-other-alerts",
+        action="store_true",
+        help="also fail on an alert that is in no FILE, and on any rule that can't be evaluated",
+    )
     args = parser.parse_args(argv)
+    if args.command == "check-loaded":
+        return _check_loaded(args.files, sys.stdin.read(), args.no_other_alerts)
     if not args.directory.is_dir():
         parser.error(f"no such folder: {args.directory}")
     if args.command == "check":
@@ -108,6 +121,16 @@ def _check_alerts(file: Path, slos: list[Slo], promtool_files: Path) -> int:
         print(failures, f"{file}: its alerts fail their tests", sep="\n", file=sys.stderr)
         return 1
     print(f"alerts: {file} is what the SLO files ask for, and every alert works")
+    return 0
+
+
+def _check_loaded(files: list[Path], answer: str, no_other_alerts: bool) -> int:
+    problems = list(loaded.problems(files, answer, no_other_alerts=no_other_alerts))
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        return 1
+    print(f"alerts: Prometheus runs the rules of {len(files)} files as they are written")
     return 0
 
 
