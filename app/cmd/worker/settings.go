@@ -32,6 +32,9 @@ type settings struct {
 //     rather than the pool.
 //   - JOB_TIMEOUT (10s): how long one attempt may take in all, reading the
 //     order, charging and completing it. River's default is a minute.
+//     The database counts late orders 10 s after their deadline, so that no
+//     completion is still under way: raise this, and raise the 40 s in
+//     platform/data/orders-db-queries.yaml with it.
 //   - RESCUE_STUCK_JOBS_AFTER (1m): when River gives up on an attempt that is
 //     still marked running, because its worker died, and runs the job again.
 //     River's default is an hour, which would leave an order pending that

@@ -6,13 +6,13 @@
 # charges), their calls to each other by peer (api to orders, the worker to
 # payments-sim), and the worker this run's completed order; both Postgres
 # instances report through their exporter, and the primary reports the
-# order queue; no alert fires and no alerting rule is loaded but the test
-# alert's (a healthy lab must fire none); an alert would be delivered, as far
-# as that can be told without firing one: the alert sink is ready,
-# Alertmanager sends to it, no delivery failed, and every alert it has a
-# record of has ended; and Grafana answers on its host port with a working
-# Prometheus data source, the CloudNativePG dashboard and the lab's own two,
-# every panel of which gets data from Prometheus.
+# order queue and the late orders; no alert fires and no alerting rule is
+# loaded but the test alert's (a healthy lab must fire none); an alert would
+# be delivered, as far as that can be told without firing one: the alert
+# sink is ready, Alertmanager sends to it, no delivery failed, and every
+# alert it has a record of has ended; and Grafana answers on its host port
+# with a working Prometheus data source, the CloudNativePG dashboard and the
+# lab's own two, every panel of which gets data from Prometheus.
 #
 # `make smoke` runs it last, after platform/gateway/smoke.sh and
 # app/deploy/smoke.sh, whose requests are the ones looked for. It passes
@@ -200,7 +200,8 @@ check_postgres() {
 # The database's exporter measures the order queue on the primary (the
 # queries in platform/data/orders-db-queries.yaml): pending orders, the
 # oldest one's age, and process_order jobs in each of six states, every one
-# of them present even at 0.
+# of them present even at 0; and the orders that are due and those that are
+# late, present before the first order.
 check_queue() {
   local value
   value=$(scalar "count(cnpg_orders_pending_count{namespace=\"app\",pod=~\"$DB-[0-9]+\"}) + count(cnpg_orders_pending_oldest_age_seconds{namespace=\"app\",pod=~\"$DB-[0-9]+\"})")
@@ -214,6 +215,12 @@ check_queue() {
     pass "$DB: the primary reports cnpg_process_order_jobs_count for all 6 states"
   else
     fail "$DB: expected cnpg_process_order_jobs_count for 6 states, from the primary; got ${value:-none}"
+  fi
+  value=$(scalar "count(cnpg_orders_due_total{namespace=\"app\",pod=~\"$DB-[0-9]+\"}) + count(cnpg_orders_late_total{namespace=\"app\",pod=~\"$DB-[0-9]+\"})")
+  if [ "${value%.*}" = 2 ]; then
+    pass "$DB: the primary reports cnpg_orders_due_total and cnpg_orders_late_total"
+  else
+    fail "$DB: expected one cnpg_orders_due_total and one cnpg_orders_late_total series, from the primary; got ${value:-none}"
   fi
 }
 

@@ -1,8 +1,8 @@
-# The order queue, measured by the database itself: queries that
-# CloudNativePG's exporter runs on the primary, next to its default ones, and
-# serves as metrics on each instance's metrics port, which
-# platform/data/podmonitor.yaml has Prometheus scrape. orders-db.yaml points
-# the Cluster at this ConfigMap.
+# The order queue, and how many orders were late, measured by the database
+# itself: queries that CloudNativePG's exporter runs on the primary, next to
+# its default ones, and serves as metrics on each instance's metrics port,
+# which platform/data/podmonitor.yaml has Prometheus scrape. orders-db.yaml
+# points the Cluster at this ConfigMap.
 #
 # Why in the database rather than in the worker: the database is the queue's
 # source of truth, and its exporter runs whether or not a worker does. A
@@ -93,3 +93,54 @@ data:
         - count:
             usage: GAUGE
             description: process_order jobs in this state.
+
+    orders:
+      # How many orders are due, that is, old enough for their fate to be
+      # settled, and how many of those are late: not completed within 30 s
+      # of being placed. The share of late orders is the rate of the second
+      # over the rate of the first. The worker's order_completion_seconds
+      # can't give it: it knows only the orders that were completed, so with
+      # no worker running, when every order is late, it says nothing.
+      #
+      # Neither count may ever fall, not even by one: Prometheus takes a
+      # counter that falls for one that restarted from 0, and adds its whole
+      # value again, as if that many orders had just been late. So an order
+      # that was late stays late once it is completed, and the counts rely
+      # on orders never being deleted.
+      #
+      # That is also why an order is due 40 s after it was placed, not 30.
+      # completed_at is when the completing transaction began, and nobody
+      # sees it before that transaction commits. At 30 s, an order completed
+      # at 29.99 s can still look pending: it would be counted as late, then
+      # taken back. The worker gives up on a completion after JOB_TIMEOUT
+      # (10 s) at most, so by 40 s, one that was in time is there to see.
+      # Raise that timeout, and the 40 s must grow with it. One case is left:
+      # a COMMIT that the worker sent and gave up on, but that the network
+      # delivers later still.
+      #
+      # This reads the whole table. Measured on a laptop, on this image with
+      # the pods' memory limit: 9 ms for 300,000 orders and 32 ms for
+      # 1,000,000, every 5 s. An index on created_at that includes
+      # completed_at brought the latter to 21-23 ms, and added 5-8% to the
+      # WAL of placing and completing an order, its job's not counted. That
+      # is little gained for a cost on every order, so there is none.
+      query: |
+        SELECT count(*) AS due_total,
+          count(*) FILTER (
+            WHERE completed_at IS NULL OR completed_at - created_at > interval '30 seconds'
+          ) AS late_total
+        FROM orders
+        WHERE created_at <= now() - interval '40 seconds'
+      primary: true
+      target_databases: ["orders"]
+      predicate_query: |
+        SELECT count(*) = 2 AND coalesce(bool_and(has_table_privilege(c.oid, 'SELECT')), false)
+        FROM pg_class c
+        WHERE c.oid IN (to_regclass('public.orders'), to_regclass('public.river_job'))
+      metrics:
+        - due_total:
+            usage: COUNTER
+            description: Orders placed at least 40 s ago, by when it is settled whether they were late.
+        - late_total:
+            usage: COUNTER
+            description: Due orders not completed within 30 s of being placed, those completed later included.

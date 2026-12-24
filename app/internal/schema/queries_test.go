@@ -122,6 +122,26 @@ func exporterConn(t *testing.T, url string) *pgx.Conn {
 	return conn
 }
 
+// migratedDatabase makes a database with the whole schema, and connects to
+// it twice: as its owner, to write rows, and as the exporter.
+func migratedDatabase(t *testing.T) (owner, exporter *pgx.Conn) {
+	t.Helper()
+	ctx := context.Background()
+	url := pg.NewDatabase(t)
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	up(t, db)
+	owner, err = pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Close(ctx) })
+	return owner, exporterConn(t, url)
+}
+
 // Before the migrations, every predicate says no, so no query runs, and
 // none fails.
 func TestTheQueueQueriesWaitForTheSchema(t *testing.T) {
@@ -141,20 +161,8 @@ func TestTheQueueQueriesWaitForTheSchema(t *testing.T) {
 func TestTheQueueQueriesMeasureTheQueue(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	url := pg.NewDatabase(t)
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	up(t, db)
-	owner, err := pgx.Connect(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = owner.Close(ctx) })
+	owner, conn := migratedDatabase(t)
 	queries := loadQueries(t)
-	conn := exporterConn(t, url)
 
 	pending, jobs := queries["orders_pending"], queries["process_order_jobs"]
 	if pending == nil || jobs == nil {
