@@ -7,6 +7,7 @@ members = [
     "alert-sink",
     "lab-budget",
     "lab-dashboards",
+    "lab-load",
     "repo-checks",
 ]
 
@@ -129,6 +130,11 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "grafana-foundation-sdk", specifier = "==0.0.22" }]
+
+[[package]]
+name = "lab-load"
+version = "0.1.0"
+source = { editable = "load" }
 
 [[package]]
 name = "librt"

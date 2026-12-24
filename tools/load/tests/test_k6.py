@@ -1,0 +1,57 @@
+"""Only a k6 that got to the end has a result, and none is left behind."""
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from lab_load.k6 import run
+from lab_load.lab import LoadError
+
+SCRIPT = Path("baseline.js")
+StandIn = Callable[[str, str], None]
+
+
+def test_a_finished_run_leaves_its_summary(stand_in: StandIn, tmp_path: Path) -> None:
+    stand_in("k6", f'echo "$@" >"{tmp_path}/arguments"; echo "{{}}" >"{tmp_path}/k6.json"')
+    summary = run(SCRIPT, "127.0.0.1:8080", 2, tmp_path)
+    arguments = (tmp_path / "arguments").read_text()
+    assert f"--env=GATEWAY=127.0.0.1:8080 --env=MINUTES=2 --env=SUMMARY={summary}" in arguments
+
+
+def test_a_run_that_aborts_is_an_error_that_says_why(stand_in: StandIn, tmp_path: Path) -> None:
+    aborted = r'time="16:18" level=error msg="test aborted: status 503, {\"error\":\"no\"}"'
+    # A k6 that aborts writes a summary all the same.
+    summary = f'echo "{{}}" >"{tmp_path}/k6.json"'
+    log = f"printf '%s\\n' '{aborted}' >'{tmp_path}/k6.log'"
+    stand_in("k6", f"{summary}\n{log}\nexit 108")
+    with pytest.raises(LoadError, match=r'test aborted: status 503, \{"error":"no"\}'):
+        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+
+
+def test_a_k6_that_is_killed_is_an_error(stand_in: StandIn, tmp_path: Path) -> None:
+    stand_in("k6", "kill -9 $$")
+    with pytest.raises(LoadError, match="no result: exit code -9"):
+        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+
+
+def test_an_earlier_summary_is_not_a_result(stand_in: StandIn, tmp_path: Path) -> None:
+    (tmp_path / "k6.json").write_text("{}")
+    stand_in("k6", "exit 0")
+    with pytest.raises(LoadError, match="no result: exit code 0"):
+        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+
+
+def test_ctrl_c_leaves_no_k6_behind(stand_in: StandIn, tmp_path: Path) -> None:
+    # Once it runs, the stand-in sends its parent what Ctrl-C would.
+    stand_in("k6", f'echo $$ >"{tmp_path}/pid"\nkill -INT $PPID\nexec sleep 60')
+    with pytest.raises(KeyboardInterrupt):
+        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+
+
+def test_no_k6(stand_in: StandIn, tmp_path: Path) -> None:
+    with pytest.raises(LoadError, match="make baseline"):
+        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)

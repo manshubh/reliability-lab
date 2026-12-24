@@ -50,6 +50,36 @@ The first `make up` on a machine downloads every image the lab runs, which takes
 
 The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafana and 5001 for the image registry. If 8080 or 3000 is taken, pick other ports when you create the cluster, for example `LAB_GATEWAY_PORT=18080 LAB_GRAFANA_PORT=13000 make up`.
 
+## The baseline load
+
+A system that nobody uses has no errors. `make baseline` gives the lab its users: the same traffic every time, so that two days, or two versions, can be compared. It needs a running lab.
+
+```sh
+make baseline              # for 30 minutes
+make baseline MINUTES=1    # to try it out
+```
+
+[k6](https://grafana.com/docs/k6/latest/) sends 40 requests a second, as `load/baseline.js` describes them:
+
+| Journey | Requests a second | What they ask for |
+| --- | ---: | --- |
+| `browse` | 32 | A page of the catalog, then three single items, and so on through the catalog. |
+| `place-order` | 6 | An order for one piece of an item, the next item each time. |
+| `view-order` | 2 | One of 20 orders, which are placed just before the clock starts. |
+
+- **From outside.** k6 runs on your machine, not in the cluster, and comes in through the gateway's host port, as a user does. What measures the lab must not go down with it.
+- **At a fixed rate.** Users don't wait for each other, so each request starts when it is due, whatever became of the ones before. A load that slowed down with the lab would hide the slowness it is there to find.
+- **Never random.** The number of a request decides what it asks for. Only the orders' `Idempotency-Key`s are new in each run: with the old ones, the lab would answer with the old orders and place none.
+- **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
+
+At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. The table is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
+
+**Failed requests are a result, and the command succeeds.** It fails when the measurement did, and such a run says nothing about the lab:
+
+- A request was due but never sent, because every virtual user was still waiting for an answer.
+- A journey sent less than 95% of its planned requests.
+- k6 didn't get to the end: it was stopped (Ctrl-C), it died, or one of the 20 orders to view wasn't accepted.
+
 ## What the lab costs to run
 
 `make budget` measures the running lab, to know what it needs of a machine, and whether a change made it need more. It lets the lab settle for a minute, watches it for five with nobody using it, and writes two files to `evidence/<run>/`, which git ignores: `summary.md`, a page to read, and `budget.json`, with every number behind it. A run is named after the time and the commit, or after `LAB_RUN_ID` if you set it.

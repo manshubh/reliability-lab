@@ -1,0 +1,50 @@
+"""Run k6, up to the end or not at all."""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from lab_load.lab import LoadError
+
+
+def run(script: Path, gateway: str, minutes: int, directory: Path) -> Path:
+    """Send the script's traffic to the gateway, and return the file with k6's summary.
+
+    A k6 that didn't get to the end is an error, though it writes a summary
+    even then.
+    """
+    summary, log = directory / "k6.json", directory / "k6.log"
+    # An earlier run's, when LAB_RUN_ID names the same folder again. Its
+    # summary must not be taken for this one's, and k6 would add to its log.
+    summary.unlink(missing_ok=True)
+    log.unlink(missing_ok=True)
+    command = ["k6", "run", f"--log-output=file={log}"]
+    # The progress bars are for a person: in a log, they are four lines a second.
+    if not sys.stdout.isatty():
+        command.append("--quiet")
+    settings = {"GATEWAY": gateway, "MINUTES": minutes, "SUMMARY": summary}
+    for name, value in settings.items():
+        command.append(f"--env={name}={value}")
+    try:
+        process = subprocess.Popen([*command, str(script)])
+    except FileNotFoundError:
+        raise LoadError("k6 isn't on PATH. Run this through 'make baseline'.") from None
+    try:
+        code = process.wait()
+    finally:
+        # Whatever ended the wait, such as Ctrl-C, no k6 is left sending. On
+        # one that has finished, this does nothing.
+        process.kill()
+        process.wait()
+    # A k6 that couldn't write its summary logs an error, and still exits with 0.
+    if code != 0 or not summary.is_file():
+        raise LoadError(f"k6 left no result: {_last_error(log) or f'exit code {code}'}")
+    return summary
+
+
+def _last_error(log: Path) -> str | None:
+    """The message of the log's last error, from a line like: level=error msg="..."."""
+    text = log.read_text() if log.is_file() else ""
+    errors = re.findall(r'level=error msg="((?:[^"\\]|\\.)*)"', text)
+    return errors[-1].replace('\\"', '"') if errors else None

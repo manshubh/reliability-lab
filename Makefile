@@ -276,7 +276,13 @@ rehearse: | require-tools require-helm-diff ## Delete the running lab, then do w
 
 ##@ Game day
 
-baseline: ## Run baseline load and check every SLO
+# exec: make passes a SIGTERM on to its shell only, which would die of it and
+# leave k6 sending. So the shell gives its place to the runner, which stops k6.
+MINUTES ?= 30
+.PHONY: baseline
+baseline: | require-tools ## Send the lab the same traffic every time, for 30 minutes or MINUTES=, and check that it was all sent (evidence/<run>/baseline/)
+	@cd tools && exec uv run --locked load "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$(MINUTES)"
+
 plan: ## Write plan.json: the experiment groups to run
 gameday: ## Run experiments on the current cluster (GROUP=, EXP=, VARIANT=)
 report: ## Build the results file, report and trends from evidence
@@ -293,7 +299,7 @@ serve: ## Serve the built site on localhost
 
 # Targets that are planned but not built yet fail loudly, so nothing can
 # quietly depend on them.
-NOT_BUILT_YET := baseline plan gameday report status nightly publish issues history site serve
+NOT_BUILT_YET := plan gameday report status nightly publish issues history site serve
 .PHONY: $(NOT_BUILT_YET)
 $(NOT_BUILT_YET):
 	@echo "make $@: not implemented yet" >&2
