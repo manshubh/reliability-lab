@@ -515,7 +515,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Share of each journey's requests answered within its own threshold, named in the legend. 100% is healthy. Exact, unlike a percentile: each threshold is a histogram bucket's edge.",
+      "description": "Share of each journey's answers that came within its own threshold, named in the legend. 100% is healthy. A 5xx is left out, as in the latency SLO, because failures are often fast. A gap means that no request was served: there were none, or all of them failed (see \"Errors by journey\"). Exact, unlike a percentile: each threshold is a histogram bucket's edge.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -602,7 +602,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(traefik_router_request_duration_seconds_bucket{journey=\"browse\",le=\"0.25\"}[1m])) / sum(rate(traefik_router_request_duration_seconds_count{journey=\"browse\"}[1m]))",
+          "expr": "sum(rate(traefik_router_request_duration_seconds_bucket{journey=\"browse\",code!~\"5..\",le=\"0.25\"}[1m])) / sum(rate(traefik_router_request_duration_seconds_count{journey=\"browse\",code!~\"5..\"}[1m]))",
           "instant": false,
           "legendFormat": "browse under 250 ms",
           "range": true,
@@ -613,7 +613,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(traefik_router_request_duration_seconds_bucket{journey=\"view-order\",le=\"0.25\"}[1m])) / sum(rate(traefik_router_request_duration_seconds_count{journey=\"view-order\"}[1m]))",
+          "expr": "sum(rate(traefik_router_request_duration_seconds_bucket{journey=\"view-order\",code!~\"5..\",le=\"0.25\"}[1m])) / sum(rate(traefik_router_request_duration_seconds_count{journey=\"view-order\",code!~\"5..\"}[1m]))",
           "instant": false,
           "legendFormat": "view-order under 250 ms",
           "range": true,
@@ -624,7 +624,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(traefik_router_request_duration_seconds_bucket{journey=\"place-order\",le=\"0.5\"}[1m])) / sum(rate(traefik_router_request_duration_seconds_count{journey=\"place-order\"}[1m]))",
+          "expr": "sum(rate(traefik_router_request_duration_seconds_bucket{journey=\"place-order\",code!~\"5..\",le=\"0.5\"}[1m])) / sum(rate(traefik_router_request_duration_seconds_count{journey=\"place-order\",code!~\"5..\"}[1m]))",
           "instant": false,
           "legendFormat": "place-order under 500 ms",
           "range": true,

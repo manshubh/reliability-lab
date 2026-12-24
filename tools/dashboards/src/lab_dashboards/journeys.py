@@ -49,11 +49,7 @@ FIRING = 'ALERTS{alertstate="firing"}'
 
 def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
     """In reading order: left to right, then down. Widths add up to 24 per row."""
-    thresholds_ms = {
-        slo.journey: slo.indicator.threshold_ms
-        for slo in slos
-        if isinstance(slo.indicator, Latency)
-    }
+    latency = {slo.journey: slo.indicator for slo in slos if isinstance(slo.indicator, Latency)}
     return [
         number(
             "Alerts now",
@@ -143,20 +139,22 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
         ),
         lines(
             "Fast enough",
-            "Share of each journey's requests answered within its own threshold, named in "
-            "the legend. 100% is healthy. Exact, unlike a percentile: each threshold is a "
-            "histogram bucket's edge.",
+            "Share of each journey's answers that came within its own threshold, named in the "
+            "legend. 100% is healthy. A 5xx is left out, as in the latency SLO, because failures "
+            "are often fast. A gap means that no request was served: there were none, or all of "
+            'them failed (see "Errors by journey"). Exact, unlike a percentile: each threshold '
+            "is a histogram bucket's edge.",
             unit=SHARE,
             queries=[
                 Query(
-                    f"sum(rate(traefik_router_request_duration_seconds_bucket"
-                    f'{{journey="{journey}",le="{thresholds_ms[journey] / 1000}"}}[1m]))'
-                    f" / sum(rate(traefik_router_request_duration_seconds_count"
-                    f'{{journey="{journey}"}}[1m]))',
-                    f"{journey} under {thresholds_ms[journey]} ms",
+                    "sum(rate(traefik_router_request_duration_seconds_bucket{"
+                    f'journey="{journey}",code!~"5..",le="{latency[journey].bucket}"}}[1m]))'
+                    " / sum(rate(traefik_router_request_duration_seconds_count{"
+                    f'journey="{journey}",code!~"5.."}}[1m]))',
+                    f"{journey} under {latency[journey].threshold_ms} ms",
                 )
                 for journey in COLORS
-                if journey in thresholds_ms
+                if journey in latency
             ],
             colors=COLORS,
             axis_to=1,

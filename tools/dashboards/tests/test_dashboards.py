@@ -113,8 +113,10 @@ def test_fast_enough_takes_its_limits_from_the_slos() -> None:
         Slo("browse-latency", "browse", "It is fast.", Latency(500), 99),
     ]
     first, second = [q.expr for q in queries(slos) if q.panel == "Fast enough"]
-    assert 'journey="browse",le="0.5"' in first
-    assert 'journey="place-order",le="0.1"' in second
+    assert 'journey="browse",code!~"5..",le="0.5"' in first
+    assert 'journey="place-order",code!~"5..",le="0.1"' in second
+    # The 5xx are left out of both halves of the share, as in the latency SLO.
+    assert first.count('code!~"5.."') == second.count('code!~"5.."') == 2
 
 
 def repeated(values: Any) -> list[Any]:

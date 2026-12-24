@@ -24,9 +24,8 @@ How to read them:
 
 - **Each panel explains itself.** Its description (the "i" next to the title) says what it answers and what a bad value looks like.
 - **Rates are over the last minute, always.** Grafana's usual window grows as you zoom out, so the same moment would read differently at each zoom. Here it doesn't, and a spike shorter than a minute shows as a lower bump a minute long.
-- **0% errors is a measurement, a gap is not.** A ratio or a latency with no requests in the last minute has nothing to measure, so the line has a gap.
+- **0% errors is a measurement, a gap is not.** A ratio or a latency with no requests in the last minute has nothing to measure, so the line has a gap. In a total outage, "Fast enough" has one too: like [the latency SLO](slos.md), it leaves out the 5xx, and then no answer is left. "Errors by journey" shows 100% at that moment.
 - **Percentiles are estimates.** They are read from histogram buckets, so they are only as fine as those: payments-sim answers in about 50 ms, and its p99 reads 99.5 ms, as its bucket ends at 100 ms. "Fast enough" is exact, because each threshold is a bucket's edge.
-- **"Fast enough" isn't the latency SLO.** The panel has the SLO's threshold, but counts every answer, the 5xx included. Those often come fast, so it can stay near 100% while nobody is served. Read it next to "Errors by journey".
 - **An order can fail without a single failed request.** Placing it only stores it; the charge comes later. With payments-sim refusing every charge, all the panels about requests stay healthy. "Pending orders" and "Oldest pending order" climb, and "Order completion time" stops, since it only sees orders that complete.
 
 The dashboards are code, in `tools/dashboards`: Python, with Grafana's [Foundation SDK](https://github.com/grafana/grafana-foundation-sdk). The JSON it generates is committed in `reliability/dashboards`, so a change shows in review as the dashboard it makes. Grafana lets you try a change with "Make editable", but can't save it: these dashboards come from files. To change a panel:
