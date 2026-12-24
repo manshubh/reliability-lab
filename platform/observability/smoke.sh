@@ -284,7 +284,7 @@ check_alert_path() {
     pass "none of the alerts in the sink's record is still firing ($(grep -c . <<<"$records" || true) record(s))"
   fi
   for alert in $firing; do
-    fail "$alert is still firing, by the alert sink's last record of it. If it isn't in Prometheus, its end was never delivered (see Alerts in the README)"
+    fail "$alert is still firing, by the alert sink's last record of it. If it isn't in Prometheus, its end was never delivered (see Alerts in docs/observability.md)"
   done
 }
 

@@ -1,6 +1,6 @@
 # What the lab needs, measured
 
-The lab has to fit on a free GitHub runner, and leave room there for load and for failures. This page says what it needs with nobody using it, measured on 24 December 2026 at commit `8bde19a`. `make budget` took every number; the [README](../README.md#what-the-lab-costs-to-run) explains how it measures.
+The lab has to fit on a free GitHub runner, and leave room there for load and for failures. This page says what it needs with nobody using it, measured on 24 December 2026 at commit `8bde19a`. `make budget` took every number; [Running the lab](running.md#what-the-lab-costs-to-run) explains how it measures.
 
 | At rest | Must stay free | On GitHub's runners | On a laptop |
 | --- | ---: | ---: | ---: |

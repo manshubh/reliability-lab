@@ -1,0 +1,8 @@
+# The gateway
+
+Every request enters through one gateway: [Traefik](https://traefik.io), configured only through the Kubernetes [Gateway API](https://gateway-api.sigs.k8s.io). Its files are in `platform/gateway/`; the journeys' routes come with the app, in `app/deploy/base/routes.yaml`.
+
+- **Where requests go.** Port 8080 on your machine reaches a NodePort on the cluster, which forwards each request to one of two Traefik pods, in different zones, so the loss of a node doesn't close the door. Traefik sends it on to the `api` Service in namespace `app`.
+- **How journeys are routed.** Each user journey has its own HTTPRoute: `browse` (`GET /catalog`), `place-order` (`POST /orders`) and `view-order` (`GET /orders/<id>`). Anything else gets a 404 from Traefik. A `PathPrefix` match covers whole path segments and ignores a trailing slash, so `GET /orders` also matches `view-order` (`/orders/`), and api answers it 405; that is how the Gateway API defines it.
+- **When `make up` returns.** Its last step waits until every journey answers from api, not from Traefik, through each Traefik pod and then through the host port, so the first request after it can't meet a gateway that hasn't caught up with api's pods yet. It sends only requests that change nothing: the catalog, an order without its key, and an order that doesn't exist.
+- **Where the metrics come from.** Traefik counts and times every request it serves. The route's name is part of the `router` label of `traefik_router_requests_total` and `traefik_router_request_duration_seconds`, so each journey's SLOs are measured at the gateway, and the duration buckets include the SLO thresholds, 250 ms and 500 ms. Traefik gives up on a backend after 15 s and answers 504, so even a hung request is counted.
