@@ -18,9 +18,6 @@ MAKEFLAGS += --warn-undefined-variables --no-builtin-rules --no-print-directory
 # activating mise in your shell. In CI, mise-action has already done the same.
 export PATH := $(shell mise bin-paths 2>/dev/null | tr '\n' ':')$(PATH)
 
-# uv must use the Python that mise installed, never download its own.
-export UV_PYTHON_DOWNLOADS := never
-
 # Unless told not to, k6 reports every run to its makers, and downloads a build
 # of itself with whatever extension a script imports, pinned by nobody.
 export K6_NO_USAGE_REPORT := true

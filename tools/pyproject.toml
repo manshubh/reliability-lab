@@ -9,6 +9,12 @@ members = ["alert-sink", "budget", "dashboards", "load", "repo-checks", "slos"]
 # Every member is installed into the shared environment, so `uv run` can
 # reach every tool's command and tests from here.
 package = false
+# The Python that mise installed, at the version pinned in .mise.toml. uv
+# would rather take one that it has downloaded itself, for whatever project,
+# and any 3.14 would do. Here and not in the Makefile, because the Git hooks
+# call uv without make.
+python-preference = "only-system"
+python-downloads = "never"
 
 # Lint and test tools, pinned by uv.lock like everything else. yamllint lives
 # here too, so its own dependencies are hash-locked along with it.
