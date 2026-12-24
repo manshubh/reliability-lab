@@ -121,14 +121,13 @@ spec:
       - name: orders-db-queries
         key: queries
     # How long the exporter serves a query's last result before running it
-    # again: every query, the defaults too. At the default 30 s, the queue's
-    # gauges could be six of Prometheus's 5 s scrapes old; at 5 s, at most
-    # one. Measured over 10 minutes each, idle: 30 s with the default
-    # queries only, the primary used 11.2m of CPU and a scrape took 21 ms
-    # on average; ours added 0.1m and 3 ms. At 5 s, 15.1m and 36 ms, and
-    # the replica 9.8m against 7.6m. Changing this section restarted no
-    # instance.
-    metricsQueriesTTL: 5s
+    # again: every query, the defaults too. Just under Prometheus's 5 s
+    # between scrapes, so that each scrape gets fresh numbers. At exactly 5 s,
+    # a scrape came a moment before the result ran out, so every number was
+    # served twice, and changed only every 10 s. Measured idle, over 4 minutes
+    # each: at 5 s, the primary used 24m of CPU and the replica 18m; at 4 s,
+    # 31m and 23m. Changing this section restarted no instance.
+    metricsQueriesTTL: 4s
 
   # A new database, orders, owned by the user orders. The operator generates
   # the user's password and writes it, with the rest of the connection
