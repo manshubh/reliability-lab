@@ -1,0 +1,12 @@
+# As in app/deploy/base/routes.yaml, less what the check doesn't read.
+kind: HTTPRoute
+metadata:
+  name: browse
+---
+kind: HTTPRoute
+metadata:
+  name: view-order
+---
+kind: Service
+metadata:
+  name: not-a-journey

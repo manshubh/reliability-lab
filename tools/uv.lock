@@ -8,6 +8,7 @@ members = [
     "lab-budget",
     "lab-dashboards",
     "lab-load",
+    "lab-slos",
     "repo-checks",
 ]
 
@@ -135,6 +136,17 @@ requires-dist = [{ name = "grafana-foundation-sdk", specifier = "==0.0.22" }]
 name = "lab-load"
 version = "0.1.0"
 source = { editable = "load" }
+
+[[package]]
+name = "lab-slos"
+version = "0.1.0"
+source = { editable = "slos" }
+dependencies = [
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pyyaml", specifier = ">=6.0" }]
 
 [[package]]
 name = "librt"

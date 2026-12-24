@@ -1,0 +1,7 @@
+name: place-order-availability
+journey: place-order
+promise: An order is accepted when it is placed.
+# Good: any answer but a 5xx. A 4xx is good: the request was wrong, not the system.
+indicator:
+  type: availability
+target_percent: 99.5

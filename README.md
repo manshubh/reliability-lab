@@ -63,6 +63,7 @@ Metrics show that something is wrong, alerts tell somebody, and logs help to fin
 | Gateway | Traefik, Gateway API | `platform/gateway/` | [The gateway](docs/gateway.md) |
 | Database | Postgres, CloudNativePG | `platform/data/` | [The database](docs/database.md) |
 | Monitoring | Prometheus, Alertmanager, Loki, OpenTelemetry, Grafana | `platform/observability/`, `reliability/`, `tools/` | [Metrics, alerts and logs](docs/observability.md) |
+| Targets | One YAML file per SLO | `reliability/slos/` | [What the lab promises](docs/slos.md) |
 | Load | k6 | `load/` | [The baseline load](docs/running.md#the-baseline-load) |
 | Cluster and CI | kind, Helm, GitHub Actions | `platform/cluster/`, `.github/workflows/` | [Running the lab](docs/running.md) |
 

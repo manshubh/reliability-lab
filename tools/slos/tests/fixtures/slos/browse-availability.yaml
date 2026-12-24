@@ -1,0 +1,6 @@
+name: browse-availability
+journey: browse
+promise: The catalog can be browsed.
+indicator:
+  type: availability
+target_percent: 99.5

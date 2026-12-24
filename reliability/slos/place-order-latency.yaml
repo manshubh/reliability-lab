@@ -1,0 +1,8 @@
+name: place-order-latency
+journey: place-order
+promise: Placing an order feels immediate.
+# Good: an answer in under threshold_ms. A 5xx is left out: availability counts it.
+indicator:
+  type: latency
+  threshold_ms: 500
+target_percent: 99

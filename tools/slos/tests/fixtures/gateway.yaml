@@ -1,0 +1,4 @@
+# As in platform/gateway/traefik-values.yaml, with fewer buckets.
+metrics:
+  prometheus:
+    buckets: "0.005,0.25,0.5,1"

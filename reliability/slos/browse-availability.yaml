@@ -1,0 +1,7 @@
+name: browse-availability
+journey: browse
+promise: The catalog can be browsed at any time.
+# Good: any answer but a 5xx. A 4xx is good: the request was wrong, not the system.
+indicator:
+  type: availability
+target_percent: 99.5

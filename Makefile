@@ -172,8 +172,8 @@ lint-load:
 		k6 inspect --env MINUTES=1 "$$f" >/dev/null || exit 1; echo "$$f loads"; \
 	done
 
-.PHONY: test test-go test-python test-workflows test-dashboards
-test: test-go test-python test-workflows test-dashboards ## Run every test and repository check
+.PHONY: test test-go test-slos test-python test-workflows test-dashboards
+test: test-go test-slos test-python test-workflows test-dashboards ## Run every test and repository check
 
 # -count=1 turns off Go's cache of test results. Go watches only the files
 # inside its module, app/, and some tests read others: the database's image
@@ -181,6 +181,12 @@ test: test-go test-python test-workflows test-dashboards ## Run every test and r
 # there that breaks a test would still pass here.
 test-go:
 	cd app && go test -race -count=1 ./...
+
+# Every SLO file is complete, its journey has a route, and its threshold is one
+# the gateway can measure.
+test-slos:
+	$(PY) slos check ../reliability/slos --routes ../app/deploy/base/routes.yaml \
+		--gateway ../platform/gateway/traefik-values.yaml
 
 test-python:
 	$(PY) pytest
@@ -202,7 +208,7 @@ dashboards: | require-tools ## Write the Grafana dashboards' JSON from their cod
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
 	lint-go lint-python lint-kubernetes lint-images lint-load test-go test-python test-workflows \
-	test-dashboards: | require-tools
+	test-slos test-dashboards: | require-tools
 
 .PHONY: pr
 pr: lint test ## Run exactly what the pull request check runs

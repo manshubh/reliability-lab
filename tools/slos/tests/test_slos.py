@@ -1,0 +1,138 @@
+"""Every slip in an SLO file is refused, with a message that helps to correct it."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from lab_slos.cli import main
+from lab_slos.files import Availability, Latency, Slo, load
+
+FIXTURES = Path(__file__).parent / "fixtures"
+LATENCY = (FIXTURES / "slos" / "browse-latency.yaml").read_text()
+
+
+@pytest.fixture
+def slos(tmp_path: Path) -> Path:
+    """A copy of the fixtures: a folder of two good SLOs, and the files they must fit."""
+    shutil.copytree(FIXTURES, tmp_path, dirs_exist_ok=True)
+    return tmp_path / "slos"
+
+
+def check(slos: Path) -> int:
+    routes, gateway = slos.parent / "routes.yaml", slos.parent / "gateway.yaml"
+    return main(["check", str(slos), "--routes", str(routes), "--gateway", str(gateway)])
+
+
+def test_good_files_pass(slos: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert check(slos) == 0
+    assert "2 files" in capsys.readouterr().out
+
+
+def test_load_returns_typed_fields_sorted_by_name(slos: Path) -> None:
+    assert load(slos) == [
+        Slo(
+            name="browse-availability",
+            journey="browse",
+            promise="The catalog can be browsed.",
+            indicator=Availability(),
+            target_percent=99.5,
+        ),
+        Slo(
+            name="browse-latency",
+            journey="browse",
+            promise="The catalog is fast.",
+            indicator=Latency(threshold_ms=250),
+            target_percent=99,
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        # Fields
+        ("promise:", "promises:", "unknown field promises"),
+        ("promise: The catalog is fast.\n", "", "promise is missing"),
+        ("The catalog is fast.", "", "promise must be text, not None"),
+        ("percent: 99", 'percent: "99"', "target_percent must be a number, not '99'"),
+        ("percent: 99", "percent: true", "target_percent must be a number, not True"),
+        ("  type: latency\n  threshold_ms: 250", "  latency", "must be a group of fields"),
+        # Fields of the indicator
+        ("threshold_ms", "tresholds_ms", "unknown field indicator.tresholds_ms"),
+        ("threshold_ms", "tresholds_ms", "indicator.threshold_ms is missing"),
+        ("250", "250.5", "indicator.threshold_ms must be a whole number, not 250.5"),
+        ("latency\n  t", "availability\n  t", "unknown field indicator.threshold_ms"),
+        ("type: latency", "type: speed", "must be one of availability, latency, not speed"),
+        ("  type: latency\n", "", "must be one of availability, latency, not None"),
+        # Name and target
+        ("name: browse-latency", "name: browse-speed", "the name in it is 'browse-speed'"),
+        ("percent: 99", "percent: 100", "target_percent is 100. It must be at least 50 and below"),
+        ("percent: 99", "percent: 0.99", "target_percent is 0.99. It must be at least 50"),
+        # What the gateway can measure
+        ("journey: browse", "journey: brwose", "The journeys are browse, view-order\n"),
+        ("250", "300", "edges, in ms, are 5, 250, 500, 1000"),
+        # Files that hold no SLO
+        (LATENCY, "", "has no fields. It needs name, journey"),
+        (LATENCY, "The catalog is fast.\n", "has no fields. It needs name, journey"),
+        (LATENCY, "name: [browse\n", "isn't valid YAML"),
+    ],
+)
+def test_a_slip_is_refused(
+    slos: Path, capsys: pytest.CaptureFixture[str], old: str, new: str, message: str
+) -> None:
+    assert old in LATENCY
+    (slos / "browse-latency.yaml").write_text(LATENCY.replace(old, new))
+    assert check(slos) == 1
+    errors = capsys.readouterr().err
+    assert message in errors
+    # Every message starts with the file it is about, and the good one has none.
+    assert errors.startswith(str(slos / "browse-latency.yaml"))
+    assert "browse-availability.yaml" not in errors
+
+
+def test_all_the_files_problems_come_at_once(
+    slos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = slos / "browse-availability.yaml"
+    file.write_text(file.read_text().replace("99.5", "995"))
+    (slos / "browse-latency.yaml").write_text("")
+    assert check(slos) == 1
+    assert len(capsys.readouterr().err.splitlines()) == 2
+
+
+def test_two_files_cannot_promise_the_same(slos: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # As when a copied file gets a new name, and its journey is forgotten.
+    copy = LATENCY.replace("name: browse-latency", "name: view-order-latency")
+    (slos / "view-order-latency.yaml").write_text(copy)
+    assert check(slos) == 1
+    assert "browse-latency.yaml has the same journey" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["view-order-latency.yml", "view-order-latency.yaml.bak", "old"])
+def test_a_file_that_would_not_be_read_is_refused(
+    slos: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    (slos / name).write_text(LATENCY)
+    assert check(slos) == 1
+    assert f"{name}: only .yaml files belong here" in capsys.readouterr().err
+
+
+def test_hidden_files_are_left_alone(slos: Path) -> None:
+    (slos / ".DS_Store").touch()
+    assert check(slos) == 0
+
+
+def test_an_empty_folder_is_refused(slos: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for file in slos.iterdir():
+        file.unlink()
+    assert check(slos) == 1
+    assert "there is no SLO file here" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("missing", ["slos", "routes.yaml", "gateway.yaml"])
+def test_a_missing_path_is_an_error(slos: Path, missing: str) -> None:
+    (slos.parent / missing).rename(slos.parent / "elsewhere")
+    with pytest.raises(SystemExit) as excinfo:
+        check(slos)
+    assert excinfo.value.code == 2

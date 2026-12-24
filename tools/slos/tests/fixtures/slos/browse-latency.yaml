@@ -1,0 +1,7 @@
+name: browse-latency
+journey: browse
+promise: The catalog is fast.
+indicator:
+  type: latency
+  threshold_ms: 250
+target_percent: 99

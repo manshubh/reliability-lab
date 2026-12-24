@@ -1,0 +1,8 @@
+name: browse-latency
+journey: browse
+promise: The catalog shows without a wait.
+# Good: an answer in under threshold_ms. A 5xx is left out: availability counts it.
+indicator:
+  type: latency
+  threshold_ms: 250
+target_percent: 99
