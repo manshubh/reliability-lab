@@ -94,6 +94,7 @@ cluster_config() {
 create_cluster() {
   if cluster_exists; then
     echo "    cluster '$CLUSTER' already exists (to change its ports or version: make down, then make up)"
+    record fact cluster existing
     return
   fi
   local config port
@@ -105,6 +106,7 @@ create_cluster() {
   done
   echo "    host ports: gateway $GATEWAY_PORT, Grafana $GRAFANA_PORT"
   kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --config=- <<<"$config"
+  record fact cluster created
 }
 
 # Docker brings kind's nodes back after a crash or a Docker restart, but a
@@ -164,8 +166,11 @@ start_registry() {
 # cache would delete each image a fixed time after first fetching it, used or
 # not, and download the same bytes again. Instead, the size of each cache is
 # printed here on every run, so growth is seen, and `make clean` empties them.
+#
+# How much they hold is recorded before the nodes pull anything, as it says how
+# much is left to download, and so is how much disk is free.
 start_caches() {
-  local name registry upstream
+  local name registry upstream size stored=0
   while read -r name registry upstream; do
     case $(container_state "$name") in
       running) ;;
@@ -179,8 +184,14 @@ start_caches() {
         docker start "$name" >/dev/null
         ;;
     esac
-    echo "    $name: $registry, $(docker exec "$name" du -sh /var/lib/registry | cut -f1) stored"
+    size=$(docker exec "$name" du -sk /var/lib/registry | cut -f1)
+    stored=$((stored + size))
+    echo "    $name: $registry, $((size / 1024)) MiB stored"
   done <<<"$CACHES"
+  record fact image_cache_bytes "$((stored * 1024))"
+  # From inside a node, whose /var is a Docker volume: on macOS, Docker's
+  # disk is in a VM, and this machine's own df can't see it.
+  record fact disk_free_bytes "$(docker exec "$CLUSTER-control-plane" df -B1 --output=avail /var | tail -n 1 | tr -d ' ')"
 }
 
 # write_hosts_toml NODE REGISTRY CONTENT: tell NODE's containerd how to reach

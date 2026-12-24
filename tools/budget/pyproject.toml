@@ -1,0 +1,16 @@
+[project]
+# Not "budget", like the folder (see ../dashboards/pyproject.toml).
+name = "lab-budget"
+version = "0.1.0"
+description = "Measures the running lab: how long it took to set up, and what it uses at rest."
+requires-python = ">=3.14,<3.15"
+# Python's standard library is enough: kubectl and docker do the talking.
+dependencies = []
+
+[project.scripts]
+budget = "lab_budget.cli:main"
+
+[build-system]
+# The pinned uv's own backend (see ../repo-checks/pyproject.toml).
+requires = ["uv_build>=0.12.9,<0.13"]
+build-backend = "uv_build"

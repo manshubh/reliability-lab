@@ -1,0 +1,45 @@
+{
+  "node_memory_MemTotal_bytes": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {"instance": "192.168.97.2:9100", "namespace": "monitoring", "pod": "node-exporter-dsddl"}, "value": [1798061325.084, "10490785792"]},
+    {"metric": {"instance": "192.168.97.5:9100", "namespace": "monitoring", "pod": "node-exporter-7hdts"}, "value": [1798061325.084, "10490785792"]},
+    {"metric": {"instance": "192.168.97.3:9100", "namespace": "monitoring", "pod": "node-exporter-kzwxk"}, "value": [1798061325.084, "10490785792"]},
+    {"metric": {"instance": "192.168.97.4:9100", "namespace": "monitoring", "pod": "node-exporter-f4shp"}, "value": [1798061325.084, "10490785792"]}
+  ]}},
+  "avg_over_time(node_memory_MemAvailable_bytes{instance=\"192.168.97.2:9100\"}[300s])": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {"instance": "192.168.97.2:9100", "namespace": "monitoring", "pod": "node-exporter-dsddl"}, "value": [1798061325.084, "6029876019.2"]}
+  ]}},
+  "sum by (mode) (rate(node_cpu_seconds_total{instance=\"192.168.97.2:9100\"}[300s]))": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {"mode": "idle"}, "value": [1798061325.084, "1.902792561305524"]},
+    {"metric": {"mode": "iowait"}, "value": [1798061325.084, "0.0029830710716683153"]},
+    {"metric": {"mode": "irq"}, "value": [1798061325.084, "0"]},
+    {"metric": {"mode": "nice"}, "value": [1798061325.084, "0"]},
+    {"metric": {"mode": "softirq"}, "value": [1798061325.084, "0.08745822005572942"]},
+    {"metric": {"mode": "steal"}, "value": [1798061325.084, "0"]},
+    {"metric": {"mode": "system"}, "value": [1798061325.084, "0.13932297846087216"]},
+    {"metric": {"mode": "user"}, "value": [1798061325.084, "0.32888358565142656"]}
+  ]}},
+  "count(node_cpu_seconds_total{instance=\"192.168.97.2:9100\",mode=\"idle\"})": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {}, "value": [1798061325.084, "4"]}
+  ]}},
+  "max_over_time(sum(rate(node_cpu_seconds_total{instance=\"192.168.97.2:9100\",mode!~\"idle|iowait|steal\"}[1m]))[240s:5s])": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {}, "value": [1798061325.084, "0.5741818181818168"]}
+  ]}},
+  "sum by (namespace, pod) (avg_over_time(container_memory_working_set_bytes{container!=\"\"}[300s]))": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {"namespace": "kube-system", "pod": "etcd-lab-control-plane"}, "value": [1798061325.084, "67119308.8"]},
+    {"metric": {"namespace": "monitoring", "pod": "prometheus-lab-0"}, "value": [1798061325.084, "295270949.6796537"]},
+    {"metric": {"namespace": "monitoring", "pod": "grafana-77f8f8f977-hnqtc"}, "value": [1798061325.084, "373255782.4"]},
+    {"metric": {"namespace": "app", "pod": "orders-db-1"}, "value": [1798061325.084, "86647646.31578948"]}
+  ]}},
+  "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=\"\"}[300s]))": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {"namespace": "kube-system", "pod": "etcd-lab-control-plane"}, "value": [1798061325.084, "0.01906386440724603"]},
+    {"metric": {"namespace": "monitoring", "pod": "prometheus-lab-0"}, "value": [1798061325.084, "0.0416361452097599"]},
+    {"metric": {"namespace": "monitoring", "pod": "grafana-77f8f8f977-hnqtc"}, "value": [1798061325.084, "0.01578733072450208"]},
+    {"metric": {"namespace": "app", "pod": "orders-db-1"}, "value": [1798061325.084, "0.019439613069255634"]}
+  ]}},
+  "sum(rate(prometheus_tsdb_head_samples_appended_total[300s]))": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {}, "value": [1798061325.084, "6171.375109321292"]}
+  ]}},
+  "sum(sum_over_time(scrape_samples_post_metric_relabeling{job=\"grafana\"}[300s]))": {"status": "success", "data": {"resultType": "vector", "result": [
+    {"metric": {}, "value": [1798061325.084, "307080"]}
+  ]}}
+}

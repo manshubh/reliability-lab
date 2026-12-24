@@ -260,17 +260,34 @@ check_prerequisites() {
   echo "    cluster reachable on context $CONTEXT"
 }
 
+# record EVENT FIELD...: write one event, with the time, to the file that
+# LAB_STEPS_FILE names, its fields separated by tabs. Only `make up` names one
+# (see the Makefile), for `make budget` to read; anywhere else this does
+# nothing. The events are the steps' starts and ends, and the facts that only
+# make up is there to see:
+#   start SCRIPT STEP
+#   end SCRIPT STEP SECONDS
+#   fact NAME VALUE
+record() {
+  [ -n "${LAB_STEPS_FILE:-}" ] || return 0
+  local IFS=$'\t'
+  printf '%s\t%s\n' "$(date +%s)" "$*" >>"$LAB_STEPS_FILE"
+}
+
 # step NAME COMMAND...: run COMMAND as one named, timed step. `summary` then
 # prints every step's time. Whole seconds (bash's SECONDS) are precise enough
-# for steps that take from nothing to a few minutes.
+# for steps that take from nothing to a few minutes. The start is recorded on
+# its own, so that a run that dies leaves the name of the step it died in.
 STEP_NAMES=()
 STEP_TIMES=()
 step() {
   local name=$1 start=$SECONDS took
   shift
   echo "==> $name"
+  record start "${0#"$ROOT"/}" "$name"
   "$@"
   took=$((SECONDS - start))
+  record end "${0#"$ROOT"/}" "$name" "$took"
   echo "    took ${took}s"
   STEP_NAMES+=("$name")
   STEP_TIMES+=("$took")

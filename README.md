@@ -279,6 +279,23 @@ curl -i -X POST localhost:8081/charge -H 'Idempotency-Key: k-1' -d '{"order_id":
 curl -s localhost:8081/metrics | grep -E '^(http_server_requests_total|charge_replays_total)'
 ```
 
+## What the lab costs to run
+
+`make budget` measures the running lab, to know what it needs of a machine, and whether a change made it need more. It lets the lab settle for a minute, watches it for five with nobody using it, and writes two files to `evidence/<run>/`, which git ignores: `summary.md`, a page to read, and `budget.json`, with every number behind it. A run is named after the time and the commit, or after `LAB_RUN_ID` if you set it.
+
+Two targets say how much of the machine must stay free with the lab at rest, for the load and the experiments to come:
+
+- **At least 30% of the memory.** What Linux calls available, of the memory of Docker's machine: on macOS, that is the VM.
+- **At least 20% of the CPU.** What is neither busy nor stolen, that is, given to another machine by the host they share. Busy is the time spent working, added up. It isn't "100% minus idle", since the idle counter of OrbStack's VM runs slow, and would make the lab look several times busier than it is.
+
+A missed target is reported and fails nothing. The command fails only when it can't measure, as when a query to Prometheus returns nothing.
+
+It also records how long the last `make up` took, step by step. That is a setup time only if `make up` created the cluster, and the summary says when it didn't. What the image caches held at the start is recorded with it: on a slow connection, downloading the images can take longer than all the rest. For a setup time and the rest together:
+
+```sh
+make down && make up && make budget
+```
+
 ## Contributing
 
 Run `make pr` before you push. The pull request check runs exactly the same thing.

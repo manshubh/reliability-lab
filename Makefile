@@ -34,6 +34,14 @@ export HELM_DATA_HOME := $(CACHE)/helm/data
 export HELM_PLUGINS := $(HELM_DATA_HOME)/plugins
 export HELMFILE_CACHE_HOME := $(CACHE)/helmfile
 
+# Names the folder in evidence/ where a run's files go. Exported, and worked
+# out once, so that every target of one make command writes to the same
+# folder, and so does every make command that is given the same LAB_RUN_ID.
+ifndef LAB_RUN_ID
+LAB_RUN_ID := $(shell date -u +%Y%m%dT%H%M%SZ)-$(shell git rev-parse --short HEAD 2>/dev/null)
+endif
+export LAB_RUN_ID
+
 # Python commands run from tools/, where the uv workspace and its settings
 # live. --locked fails when uv.lock is out of date instead of re-resolving.
 PY := cd tools && uv run --locked
@@ -186,8 +194,14 @@ pr: lint test ## Run exactly what the pull request check runs
 ##@ Lab
 
 # up brings whatever exists to the desired state, so it is safe to run again.
+# Its scripts record their steps in STEPS_FILE, emptied first, for `make
+# budget` to read. The variable is set for this target alone: down's steps
+# would otherwise be added to up's.
+STEPS_FILE := $(CACHE)/up/steps.tsv
 .PHONY: up down clean
+up: export LAB_STEPS_FILE := $(STEPS_FILE)
 up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway and Postgres, then build and deploy the app (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT)
+	@mkdir -p "$(dir $(STEPS_FILE))" && : >"$(STEPS_FILE)"
 	@platform/cluster/up.sh
 	@platform/observability/up.sh
 	@platform/gateway/up.sh
@@ -230,7 +244,9 @@ images: | require-tools ## Build every image of the lab's own and push it to the
 	@app/images.sh
 	@tools/alert-sink/image.sh
 
-budget: ## Record setup time and resource use
+.PHONY: budget
+budget: | require-tools ## Watch the lab at rest for 5 minutes, then write down its setup time and what it uses (evidence/<run>/)
+	@$(PY) budget "$(CURDIR)/evidence/$(LAB_RUN_ID)" --steps "$(STEPS_FILE)"
 
 ##@ Game day
 
@@ -251,7 +267,7 @@ serve: ## Serve the built site on localhost
 
 # Targets that are planned but not built yet fail loudly, so nothing can
 # quietly depend on them.
-NOT_BUILT_YET := budget baseline plan gameday report status nightly publish issues history site serve
+NOT_BUILT_YET := baseline plan gameday report status nightly publish issues history site serve
 .PHONY: $(NOT_BUILT_YET)
 $(NOT_BUILT_YET):
 	@echo "make $@: not implemented yet" >&2
