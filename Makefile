@@ -163,8 +163,12 @@ lint-images:
 .PHONY: test test-go test-python test-workflows test-dashboards
 test: test-go test-python test-workflows test-dashboards ## Run every test and repository check
 
+# -count=1 turns off Go's cache of test results. Go watches only the files
+# inside its module, app/, and some tests read others: the database's image
+# and its exporter's queries, in platform/data. With the cache, a change
+# there that breaks a test would still pass here.
 test-go:
-	cd app && go test -race ./...
+	cd app && go test -race -count=1 ./...
 
 test-python:
 	$(PY) pytest
