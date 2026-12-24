@@ -58,3 +58,7 @@ What the alerts can't see:
 Whether they fire when they should is tested without a cluster. `make test-alerts`, a part of `make test`, uses `promtool`, which comes with Prometheus and evaluates rules just as the server does. It plays the same stories to every SLO's rules, in a few seconds: 20 times the allowed errors, half of them, an outage and its end, a system that never failed, no traffic at all, one, nine and a dozen failures with no other request, a gateway pod that is replaced by another, and, for latency, an outage in which every answer is an error. A new SLO of a known journey gets these tests by itself. What promtool read is kept in `.cache/alerts/`.
 
 Each alert has the labels `severity` (always `page`: users feel it now), `slo`, `journey` and `burn` (`fast` or `slow`), a summary that says what is wrong, and links to a runbook and to the Journeys dashboard.
+
+## When a promise is in danger
+
+An alert tells somebody. How fast they look, and whom they get to help, depends on what users feel: [What a page and a ticket mean](policies/severity.md).
