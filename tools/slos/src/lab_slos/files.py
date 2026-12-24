@@ -31,6 +31,15 @@ class Latency:
 
     threshold_ms: int
 
+    @property
+    def bucket(self) -> str:
+        """The `le` label of the histogram bucket that ends at the threshold.
+
+        It is in seconds, and Prometheus 3 writes a whole one as "1.0". With
+        "1", a query matches nothing, without an error.
+        """
+        return str(self.threshold_ms / 1000)
+
 
 @dataclass(frozen=True)
 class Slo:
@@ -51,7 +60,6 @@ class SloError(Exception):
 
     def __init__(self, problems: list[str]) -> None:
         super().__init__("\n".join(problems))
-        self.problems = problems
 
 
 # What each field holds, in the words of the message when it doesn't.
@@ -117,13 +125,16 @@ def _problems(file_name: str, fields: Any) -> Iterator[str]:
     if fields["name"] != file_name:
         yield f"the name in it is {fields['name']!r}. The file and the SLO must have the same name"
 
-    # 100% allows no failure at all, and nothing can keep that. Under 50, the
-    # number is a slip: a share (0.995), or the failures allowed (0.5), written
-    # where the percentage of good answers goes.
+    # The fast alert (see alerts.py) sets both ends. Over 99.7, it would fire
+    # for a handful of failures: its 2 minutes hold 240 requests of the quietest
+    # journey, and 14.4 times the failures allowed would be fewer than ten of
+    # them. Under about 93, it could never fire, as 14.4 times the failures
+    # allowed would be more than all there is. A small number is a slip: a share
+    # (0.995), or the failures allowed (0.5), where the good answers go.
     target = fields["target_percent"]
-    if not 50 <= target < 100:
+    if not 95 <= target <= 99.7:
         yield (
-            f"target_percent is {target}. It must be at least 50 and below 100: "
+            f"target_percent is {target}. It must be from 95 to 99.7: "
             "the percentage of answers that must be good, such as 99.5"
         )
 

@@ -1,6 +1,6 @@
 # What the lab promises
 
-What does "it works" mean for a user? Each file in `reliability/slos/` holds one promise, a service level objective (SLO): a sentence first, then how it is checked. Every journey has two, that it is answered and that it is answered fast, so that a broken one says which of the two went wrong. Both are measured at [the gateway](gateway.md). The [dashboards](observability.md#dashboards) read their limits from these files, so after changing a threshold, run `make dashboards`.
+What does "it works" mean for a user? Each file in `reliability/slos/` holds one promise, a service level objective (SLO): a sentence first, then how it is checked. Every journey has two, that it is answered and that it is answered fast, so that a broken one says which of the two went wrong. Both are measured at [the gateway](gateway.md). The [dashboards](observability.md#dashboards) and the [alerts](#from-a-promise-to-an-alert) are made from these files, so after changing one, run `make dashboards alerts`.
 
 - `name`: the same as the file's.
 - `journey`: the name of the journey's HTTPRoute in `app/deploy/base/routes.yaml`, and of its `journey` label in Prometheus.
@@ -13,7 +13,44 @@ What does "it works" mean for a user? Each file in `reliability/slos/` holds one
 `make test` refuses a file that:
 
 - has an unknown, missing or mistyped field, or another name than its SLO
-- has a target of 100, which allows no failure at all and which nothing can keep, or one below 50, which is a slip, such as 0.995 for 99.5
+- has a target over 99.7 or under 95, because [the fast alert](#from-a-promise-to-an-alert) couldn't work: on the quietest journey, a stricter target would make it fire for a handful of failures, and under about 93 it could never fire. A small number is a slip, such as 0.995 for 99.5
 - names a journey that has no route
 - has a threshold that isn't an edge of the gateway's histogram buckets (`platform/gateway/traefik-values.yaml`): the share of answers under an edge is exact, and under any other number it is a guess
 - promises what another file already does: the same journey, with the same type of indicator
+
+## From a promise to an alert
+
+"Ring when more than 1% of the requests fail" is the obvious alert, and a poor one. It rings for a short bout of 2% as loudly as for an outage. And it stays silent when 0.9% fail for a whole month, although the promise is long broken by then: a target of 99.5% allows 0.5%.
+
+That 0.5% is the **error budget**: the failures that the promise allows. What matters is how fast it is used up. The **burn rate** says so: the share of bad answers, divided by the share that is allowed. At a burn rate of 1, a month's budget lasts exactly a month. At 14.4, it is gone in two days.
+
+So every SLO has two alerts, one for a budget that burns fast and one for a slower fire. In production, their long windows are usually 1 and 6 hours. An experiment here lasts minutes, so the lab's are 30 times shorter: a day in the lab stands for a month, and 10 seconds stand for 5 minutes.
+
+| Alert | Fires above a burn rate of | Long window | Short window | Which uses, in the long window |
+| --- | ---: | ---: | ---: | ---: |
+| Fast burn | 14.4 | 2 min | 30 s | 2% of the budget |
+| Slow burn | 6 | 12 min | 2 min | 5% of the budget |
+
+The burn rate has to be above the limit in both windows. The long one says that it matters: a few failures hardly move it. The short one says that it is still happening, so the alert ends soon after the trouble does.
+
+**An example.** Of the orders placed, 99.5% must be accepted, so 0.5% may fail. The fast alert's limit is then 14.4 × 0.5% = 7.2% of the requests, and the slow one's is 6 × 0.5% = 3%. With 6 orders a second, as [the baseline load](running.md#the-baseline-load) sends them:
+
+| Orders that fail | Burn rate | The fast alert fires after | The slow one fires after |
+| ---: | ---: | ---: | ---: |
+| 100% | 200 | 10 s | 25 s |
+| 20% | 40 | 45 s | 1 min 50 s |
+| 10% | 20 | 1 min 30 s | 3 min 40 s |
+| 4% | 8 | never | 9 min 5 s |
+| 2.5% | 5 | never | never |
+
+The times are Prometheus's own, worked out by its test tool for a system that never failed before. When an outage of a few minutes is over, the fast alert ends after 40 s and the slow one after 2 min 10 s. The last 15 s of that are on purpose (`keep_firing_for`). Alertmanager looks for changes every 10 s, and misses an alert that ends and comes back in between. Held for 15 s, an alert that hovers around its limit does that about a third as often.
+
+What the alerts can't see:
+
+- **A slow leak.** At the burn rate in the table's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and nobody is told. Production has a third alert for that, with a window of days.
+- **Hardly any traffic.** When nobody but you uses the lab, one failure is a large share of all there is, and fires an alert. Under the baseline load, it takes about 17 failures in a row, on the journey with the fewest requests.
+- **No traffic at all.** Then there is nothing to judge, and nothing fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side of [a baseline run](running.md#what-the-users-saw-and-what-the-gateway-saw) still shows it.
+
+`make alerts` writes the rules to `reliability/alerts/slos.yaml`, in the form the cluster takes them, a `PrometheusRule`. For each SLO it has the share of bad answers in each window, from 0 to 1 (`slo:bad_ratio:rate30s`, `slo:bad_ratio:rate2m` and `slo:bad_ratio:rate12m`), and the two alerts, such as `PlaceOrderAvailabilityFastBurn`. The code is in `tools/slos`, and `make test` fails if the file isn't what the SLO files ask for.
+
+Each alert has the labels `severity` (always `page`: users feel it now), `slo`, `journey` and `burn` (`fast` or `slow`), a summary that says what is wrong, and links to a runbook and to the Journeys dashboard.

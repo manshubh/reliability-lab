@@ -2,7 +2,7 @@
 # Not "slos", like the folder (see ../dashboards/pyproject.toml).
 name = "lab-slos"
 version = "0.1.0"
-description = "The lab's SLOs: reads their files, and checks that the gateway can measure them."
+description = "The lab's SLOs: reads their files, checks that the gateway can measure them, writes their alerts."
 requires-python = ">=3.14,<3.15"
 dependencies = ["pyyaml>=6.0"]
 

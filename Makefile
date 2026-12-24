@@ -172,8 +172,8 @@ lint-load:
 		k6 inspect --env MINUTES=1 --env LIMITS_MS={} "$$f" >/dev/null || exit 1; echo "$$f loads"; \
 	done
 
-.PHONY: test test-go test-slos test-python test-workflows test-dashboards
-test: test-go test-slos test-python test-workflows test-dashboards ## Run every test and repository check
+.PHONY: test test-go test-slos test-python test-workflows test-dashboards test-alerts
+test: test-go test-slos test-python test-workflows test-dashboards test-alerts ## Run every test and repository check
 
 # -count=1 turns off Go's cache of test results. Go watches only the files
 # inside its module, app/, and some tests read others: the database's image
@@ -202,15 +202,23 @@ test-workflows:
 test-dashboards:
 	$(PY) dashboards check ../reliability/dashboards --slos ../reliability/slos
 
-.PHONY: dashboards
+# The committed alerts must be the ones the SLO files ask for, for the same
+# reason.
+test-alerts:
+	$(PY) slos check-alerts ../reliability/slos ../reliability/alerts/slos.yaml
+
+.PHONY: dashboards alerts
 dashboards: | require-tools ## Write the Grafana dashboards' JSON from their code in tools/dashboards and the SLO files
 	$(PY) dashboards write ../reliability/dashboards --slos ../reliability/slos
+
+alerts: | require-tools ## Write the Prometheus rules that warn when a promise is in danger, from the SLO files
+	$(PY) slos write-alerts ../reliability/slos ../reliability/alerts/slos.yaml
 
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
 	lint-go lint-python lint-kubernetes lint-images lint-load test-go test-python test-workflows \
-	test-slos test-dashboards: | require-tools
+	test-slos test-dashboards test-alerts: | require-tools
 
 .PHONY: pr
 pr: lint test ## Run exactly what the pull request check runs

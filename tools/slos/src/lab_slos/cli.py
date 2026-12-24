@@ -1,11 +1,12 @@
-"""Command line entry point: ``slos check DIR --routes FILE --gateway FILE``."""
+"""Command line entry point: ``slos check | write-alerts | check-alerts``."""
 
 import argparse
+import difflib
 import sys
 from pathlib import Path
 
-from lab_slos import gateway
-from lab_slos.files import SloError, load
+from lab_slos import alerts, gateway
+from lab_slos.files import Slo, SloError, load
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -14,7 +15,16 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser(
         "check", help="check that every SLO file is complete and that the gateway can measure it"
     )
-    check.add_argument("directory", metavar="DIR", type=Path, help="the folder of the SLO files")
+    write_alerts = commands.add_parser(
+        "write-alerts", help="write the Prometheus rules that the SLO files ask for into FILE"
+    )
+    check_alerts = commands.add_parser(
+        "check-alerts", help="fail unless FILE holds exactly what write-alerts would put there"
+    )
+    for command in (check, write_alerts, check_alerts):
+        command.add_argument(
+            "directory", metavar="DIR", type=Path, help="the folder of the SLO files"
+        )
     check.add_argument(
         "--routes",
         metavar="FILE",
@@ -29,23 +39,63 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="the Traefik chart's values, with the histogram buckets a threshold must be in",
     )
+    for command in (write_alerts, check_alerts):
+        command.add_argument("file", metavar="FILE", type=Path, help="the rules' file")
     args = parser.parse_args(argv)
     if not args.directory.is_dir():
         parser.error(f"no such folder: {args.directory}")
-    for file in (args.routes, args.gateway):
-        if not file.is_file():
-            parser.error(f"no such file: {file}")
+    if args.command == "check":
+        for file in (args.routes, args.gateway):
+            if not file.is_file():
+                parser.error(f"no such file: {file}")
 
     try:
         slos = load(args.directory)
-        problems = list(gateway.check(args.directory, slos, args.routes, args.gateway))
     except SloError as error:
-        problems = error.problems
+        print(error, file=sys.stderr)
+        return 1
+    match args.command:
+        case "check":
+            return _check(args.directory, slos, args.routes, args.gateway)
+        case "write-alerts":
+            args.file.write_text(alerts.render(slos), encoding="utf-8")
+            print(f"wrote {args.file}")
+            return 0
+        case _:
+            return _check_alerts(args.file, slos)
+
+
+def _check(directory: Path, slos: list[Slo], routes: Path, values: Path) -> int:
+    problems = list(gateway.check(directory, slos, routes, values))
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         return 1
     print(f"slos: {len(slos)} files, and the gateway can measure every one")
+    return 0
+
+
+def _check_alerts(file: Path, slos: list[Slo]) -> int:
+    committed = file.read_text(encoding="utf-8") if file.is_file() else ""
+    generated = alerts.render(slos)
+    if committed != generated:
+        changes = difflib.unified_diff(
+            committed.splitlines(),
+            generated.splitlines(),
+            "committed",
+            "generated",
+            n=0,
+            lineterm="",
+        )
+        print(
+            f"{file} isn't what the SLO files ask for:",
+            *list(changes)[:20],
+            "Change an SLO file or the code in tools/slos, never this one, then run 'make alerts'.",
+            sep="\n",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"alerts: {file} is what the SLO files ask for")
     return 0
 
 

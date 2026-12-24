@@ -67,8 +67,10 @@ def test_load_returns_typed_fields_sorted_by_name(slos: Path) -> None:
         ("  type: latency\n", "", "must be one of availability, latency, not None"),
         # Name and target
         ("name: browse-latency", "name: browse-speed", "the name in it is 'browse-speed'"),
-        ("percent: 99", "percent: 100", "target_percent is 100. It must be at least 50 and below"),
-        ("percent: 99", "percent: 0.99", "target_percent is 0.99. It must be at least 50"),
+        ("percent: 99", "percent: 100", "target_percent is 100. It must be from 95 to 99.7"),
+        ("percent: 99", "percent: 0.99", "target_percent is 0.99. It must be from 95 to 99.7"),
+        ("percent: 99", "percent: 94.9", "target_percent is 94.9. It must be from 95 to 99.7"),
+        ("percent: 99", "percent: 99.8", "target_percent is 99.8. It must be from 95 to 99.7"),
         # What the gateway can measure
         ("journey: browse", "journey: brwose", "The journeys are browse, view-order\n"),
         ("250", "300", "edges, in ms, are 5, 250, 500, 1000"),

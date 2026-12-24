@@ -1,0 +1,337 @@
+# Written by `make alerts` from the SLO files in reliability/slos. To change an
+# alert, change those, or the code in tools/slos, and run it again. What the
+# windows and the limits mean: docs/slos.md, "From a promise to an alert".
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slos
+  namespace: monitoring
+spec:
+  groups:
+  - name: browse-availability
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="browse",code=~"5.."}[30s])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="browse"}[30s]))
+      labels:
+        slo: browse-availability
+        journey: browse
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="browse",code=~"5.."}[2m])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="browse"}[2m]))
+      labels:
+        slo: browse-availability
+        journey: browse
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="browse",code=~"5.."}[12m])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="browse"}[12m]))
+      labels:
+        slo: browse-availability
+        journey: browse
+    - alert: BrowseAvailabilityFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="browse-availability"} > 0.072
+          and slo:bad_ratio:rate2m{slo="browse-availability"} > 0.072
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: browse-availability
+        journey: browse
+        burn: fast
+      annotations:
+        summary: 'browse is failing: more than 7.2% of its requests failed in the last 2 minutes. The
+          promise in danger: The catalog can be browsed at any time.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/BrowseAvailability.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: BrowseAvailabilitySlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="browse-availability"} > 0.03
+          and slo:bad_ratio:rate12m{slo="browse-availability"} > 0.03
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: browse-availability
+        journey: browse
+        burn: slow
+      annotations:
+        summary: 'browse fails too often: more than 3% of its requests failed in the last 12 minutes.
+          The promise in danger: The catalog can be browsed at any time.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/BrowseAvailability.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+  - name: browse-latency
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="browse",code!~"5..",le="0.25"}[30s]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="browse",code!~"5.."}[30s]))
+      labels:
+        slo: browse-latency
+        journey: browse
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="browse",code!~"5..",le="0.25"}[2m]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="browse",code!~"5.."}[2m]))
+      labels:
+        slo: browse-latency
+        journey: browse
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="browse",code!~"5..",le="0.25"}[12m]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="browse",code!~"5.."}[12m]))
+      labels:
+        slo: browse-latency
+        journey: browse
+    - alert: BrowseLatencyFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="browse-latency"} > 0.144
+          and slo:bad_ratio:rate2m{slo="browse-latency"} > 0.144
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: browse-latency
+        journey: browse
+        burn: fast
+      annotations:
+        summary: 'browse is slow: more than 14.4% of its answers took over 250 ms in the last 2 minutes.
+          The promise in danger: The catalog shows without a wait.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/BrowseLatency.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: BrowseLatencySlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="browse-latency"} > 0.06
+          and slo:bad_ratio:rate12m{slo="browse-latency"} > 0.06
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: browse-latency
+        journey: browse
+        burn: slow
+      annotations:
+        summary: 'browse is slow too often: more than 6% of its answers took over 250 ms in the last 12
+          minutes. The promise in danger: The catalog shows without a wait.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/BrowseLatency.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+  - name: place-order-availability
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="place-order",code=~"5.."}[30s])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="place-order"}[30s]))
+      labels:
+        slo: place-order-availability
+        journey: place-order
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="place-order",code=~"5.."}[2m])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="place-order"}[2m]))
+      labels:
+        slo: place-order-availability
+        journey: place-order
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="place-order",code=~"5.."}[12m])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="place-order"}[12m]))
+      labels:
+        slo: place-order-availability
+        journey: place-order
+    - alert: PlaceOrderAvailabilityFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="place-order-availability"} > 0.072
+          and slo:bad_ratio:rate2m{slo="place-order-availability"} > 0.072
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: place-order-availability
+        journey: place-order
+        burn: fast
+      annotations:
+        summary: 'place-order is failing: more than 7.2% of its requests failed in the last 2 minutes.
+          The promise in danger: An order is accepted when it is placed.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/PlaceOrderAvailability.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: PlaceOrderAvailabilitySlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="place-order-availability"} > 0.03
+          and slo:bad_ratio:rate12m{slo="place-order-availability"} > 0.03
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: place-order-availability
+        journey: place-order
+        burn: slow
+      annotations:
+        summary: 'place-order fails too often: more than 3% of its requests failed in the last 12 minutes.
+          The promise in danger: An order is accepted when it is placed.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/PlaceOrderAvailability.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+  - name: place-order-latency
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="place-order",code!~"5..",le="0.5"}[30s]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="place-order",code!~"5.."}[30s]))
+      labels:
+        slo: place-order-latency
+        journey: place-order
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="place-order",code!~"5..",le="0.5"}[2m]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="place-order",code!~"5.."}[2m]))
+      labels:
+        slo: place-order-latency
+        journey: place-order
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="place-order",code!~"5..",le="0.5"}[12m]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="place-order",code!~"5.."}[12m]))
+      labels:
+        slo: place-order-latency
+        journey: place-order
+    - alert: PlaceOrderLatencyFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="place-order-latency"} > 0.144
+          and slo:bad_ratio:rate2m{slo="place-order-latency"} > 0.144
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: place-order-latency
+        journey: place-order
+        burn: fast
+      annotations:
+        summary: 'place-order is slow: more than 14.4% of its answers took over 500 ms in the last 2 minutes.
+          The promise in danger: Placing an order feels immediate.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/PlaceOrderLatency.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: PlaceOrderLatencySlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="place-order-latency"} > 0.06
+          and slo:bad_ratio:rate12m{slo="place-order-latency"} > 0.06
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: place-order-latency
+        journey: place-order
+        burn: slow
+      annotations:
+        summary: 'place-order is slow too often: more than 6% of its answers took over 500 ms in the last
+          12 minutes. The promise in danger: Placing an order feels immediate.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/PlaceOrderLatency.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+  - name: view-order-availability
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="view-order",code=~"5.."}[30s])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="view-order"}[30s]))
+      labels:
+        slo: view-order-availability
+        journey: view-order
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="view-order",code=~"5.."}[2m])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="view-order"}[2m]))
+      labels:
+        slo: view-order-availability
+        journey: view-order
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        (sum(rate(traefik_router_requests_total{journey="view-order",code=~"5.."}[12m])) or vector(0))
+          / sum(rate(traefik_router_requests_total{journey="view-order"}[12m]))
+      labels:
+        slo: view-order-availability
+        journey: view-order
+    - alert: ViewOrderAvailabilityFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="view-order-availability"} > 0.072
+          and slo:bad_ratio:rate2m{slo="view-order-availability"} > 0.072
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: view-order-availability
+        journey: view-order
+        burn: fast
+      annotations:
+        summary: 'view-order is failing: more than 7.2% of its requests failed in the last 2 minutes.
+          The promise in danger: An order can be looked up at any time.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/ViewOrderAvailability.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: ViewOrderAvailabilitySlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="view-order-availability"} > 0.03
+          and slo:bad_ratio:rate12m{slo="view-order-availability"} > 0.03
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: view-order-availability
+        journey: view-order
+        burn: slow
+      annotations:
+        summary: 'view-order fails too often: more than 3% of its requests failed in the last 12 minutes.
+          The promise in danger: An order can be looked up at any time.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/ViewOrderAvailability.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+  - name: view-order-latency
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="view-order",code!~"5..",le="0.25"}[30s]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="view-order",code!~"5.."}[30s]))
+      labels:
+        slo: view-order-latency
+        journey: view-order
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="view-order",code!~"5..",le="0.25"}[2m]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="view-order",code!~"5.."}[2m]))
+      labels:
+        slo: view-order-latency
+        journey: view-order
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        1 -
+          sum(rate(traefik_router_request_duration_seconds_bucket{journey="view-order",code!~"5..",le="0.25"}[12m]))
+          / sum(rate(traefik_router_request_duration_seconds_count{journey="view-order",code!~"5.."}[12m]))
+      labels:
+        slo: view-order-latency
+        journey: view-order
+    - alert: ViewOrderLatencyFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="view-order-latency"} > 0.144
+          and slo:bad_ratio:rate2m{slo="view-order-latency"} > 0.144
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: view-order-latency
+        journey: view-order
+        burn: fast
+      annotations:
+        summary: 'view-order is slow: more than 14.4% of its answers took over 250 ms in the last 2 minutes.
+          The promise in danger: An order shows without a wait.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/ViewOrderLatency.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: ViewOrderLatencySlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="view-order-latency"} > 0.06
+          and slo:bad_ratio:rate12m{slo="view-order-latency"} > 0.06
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: view-order-latency
+        journey: view-order
+        burn: slow
+      annotations:
+        summary: 'view-order is slow too often: more than 6% of its answers took over 250 ms in the last
+          12 minutes. The promise in danger: An order shows without a wait.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/ViewOrderLatency.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
