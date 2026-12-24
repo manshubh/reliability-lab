@@ -2,8 +2,9 @@
 #
 # up.sh creates it from this file. The node image (the Kubernetes version) is
 # not set here: up.sh passes the one pinned in platform/versions.yaml. up.sh
-# also swaps in other host ports when LAB_GATEWAY_PORT or LAB_GRAFANA_PORT is
-# set, so the defaults below must stay in step with the ones in up.sh.
+# also swaps in other host ports when LAB_GATEWAY_PORT, LAB_GRAFANA_PORT or
+# LAB_PROMETHEUS_PORT is set, so the defaults below must stay in step with the
+# ones in up.sh.
 #
 # There are no containerdConfigPatches. kind's node images run containerd 2,
 # which reads per-registry settings from /etc/containerd/certs.d when its
@@ -32,6 +33,10 @@ nodes:
       # Grafana's NodePort: http://localhost:3000
       - containerPort: 30300
         hostPort: 3000
+        listenAddress: 127.0.0.1
+      # Prometheus's NodePort: http://localhost:9090
+      - containerPort: 30090
+        hostPort: 9090
         listenAddress: 127.0.0.1
   # The zone label is the standard one that topology spread constraints and
   # zone-aware routing look at.

@@ -40,15 +40,11 @@ make down                                          # delete the lab; the image c
 
 Grafana's admin password is made with the cluster, so each new cluster has its own.
 
-Prometheus's own UI isn't published on a host port. To open it on <http://localhost:9090>, run:
-
-```sh
-kubectl --context kind-lab --namespace monitoring port-forward service/lab-prometheus 9090
-```
+Prometheus's own UI is on <http://localhost:9090>, to try a query, or to see what is scraped. It has no login: whoever reaches the port can read every metric, and add false ones. That is why it listens on 127.0.0.1 only, where nobody but this machine's users can reach it.
 
 The first `make up` on a machine downloads every image the lab runs, which takes a while on a slow link. Four pull-through caches, one per registry (Docker Hub, quay.io, ghcr.io and registry.k8s.io), keep each image they fetch in a Docker volume. `make down` keeps those volumes, so the next `make up` pulls from this machine in seconds; each run prints how much the caches hold. `make clean` deletes the lab and the caches' contents.
 
-The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafana and 5001 for the image registry. If 8080 or 3000 is taken, pick other ports when you create the cluster, for example `LAB_GATEWAY_PORT=18080 LAB_GRAFANA_PORT=13000 make up`.
+The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafana, 9090 for Prometheus and 5001 for the image registry. If 8080, 3000 or 9090 is taken, pick other ports when you create the cluster, for example `LAB_GATEWAY_PORT=18080 LAB_GRAFANA_PORT=13000 LAB_PROMETHEUS_PORT=19090 make up`.
 
 ## The baseline load
 

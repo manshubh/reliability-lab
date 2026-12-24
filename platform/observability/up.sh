@@ -180,15 +180,15 @@ wait_for_scrapes() {
   wait_for_scrape monitoring/otel-collector "$collectors" platform/observability/otel-collector-podmonitor.yaml
 }
 
-# The host port the cluster was really created with, which LAB_GRAFANA_PORT
-# may have changed.
+# The host ports the cluster was really created with, which LAB_GRAFANA_PORT
+# and LAB_PROMETHEUS_PORT may have changed.
 show_stack() {
-  local grafana
+  local grafana prometheus
   grafana=$(docker port "$CLUSTER-control-plane" 30300/tcp)
+  prometheus=$(docker port "$CLUSTER-control-plane" 30090/tcp)
   echo
   echo "Grafana is ready on http://$grafana (user admin; 'make grafana-password' prints the password)."
-  echo "To open Prometheus's own UI on http://localhost:9090:"
-  echo "  kubectl --context $CONTEXT --namespace monitoring port-forward service/lab-prometheus 9090"
+  echo "Prometheus's own UI is on http://$prometheus (no login)."
 }
 
 step "check prerequisites" check_prerequisites

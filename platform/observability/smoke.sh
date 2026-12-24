@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Check the metrics stack end to end: Prometheus is ready and every target it
-# scrapes is up, each journey's requests from this run reached Prometheus
-# under their journey label, the services counted this run's requests under
-# their route patterns (api's orders, orders' orders, payments-sim's
+# Check the metrics stack end to end: Prometheus is ready and answers on its
+# host port, every target it scrapes is up, each journey's requests from this
+# run reached Prometheus under their journey label, the services counted them
+# under their route patterns (api's orders, orders' orders, payments-sim's
 # charges), their calls to each other by peer (api to orders, the worker to
 # payments-sim), and the worker this run's completed order; both Postgres
 # instances report through their exporter, and the primary reports the
@@ -79,6 +79,19 @@ prometheus() {
 scalar() {
   prometheus "/api/v1/query?query=$(urlencode "scalar($1)")" |
     sed -n 's/.*"result":\[[^,]*,"\([^"]*\)"\].*/\1/p'
+}
+
+# The other checks ask Prometheus through the API server. People, and k6, come
+# in through its host port.
+check_prometheus_port() {
+  local address
+  if ! address=$(docker port "$CLUSTER-control-plane" 30090/tcp 2>/dev/null); then
+    fail "the cluster has no port for Prometheus"
+  elif [ "$(curl --silent --max-time 10 "http://$address/-/ready")" = "Prometheus Server is Ready." ]; then
+    pass "Prometheus answers on http://$address"
+  else
+    fail "Prometheus doesn't answer on http://$address/-/ready"
+  fi
 }
 
 # A target's `up` is 1 after a successful scrape and 0 after a failed one.
@@ -380,6 +393,7 @@ if [ "$(prometheus /-/ready 2>/dev/null)" = "Prometheus Server is Ready." ]; the
 else
   fail "Prometheus isn't ready"
 fi
+check_prometheus_port
 check_targets
 check_journeys
 check_services

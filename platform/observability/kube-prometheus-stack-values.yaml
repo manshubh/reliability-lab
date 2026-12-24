@@ -148,6 +148,14 @@ prometheusOperator:
       memory: 128Mi
 
 prometheus:
+  # Prometheus, on http://localhost:9090 (LAB_PROMETHEUS_PORT): k6, which plays
+  # the users, runs outside the cluster and has to reach it, and so do you.
+  # kind maps that host port to this NodePort on the control plane (see
+  # platform/cluster/kind.yaml). Cluster, not Local, as for Grafana below.
+  service:
+    type: NodePort
+    nodePort: 30090
+    externalTrafficPolicy: Cluster
   prometheusSpec:
     image:
       registry: quay.io

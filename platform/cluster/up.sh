@@ -5,8 +5,9 @@
 # run again at any time.
 #
 # Run it with `make up`, which puts the pinned kind and kubectl first on PATH.
-# Host ports: LAB_GATEWAY_PORT (default 8080) and LAB_GRAFANA_PORT (default
-# 3000). They only take effect when the cluster is created.
+# Host ports: LAB_GATEWAY_PORT (default 8080), LAB_GRAFANA_PORT (default 3000)
+# and LAB_PROMETHEUS_PORT (default 9090). They only take effect when the cluster
+# is created.
 set -euo pipefail
 
 # shellcheck source=common.sh
@@ -14,6 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 GATEWAY_PORT=${LAB_GATEWAY_PORT:-8080}
 GRAFANA_PORT=${LAB_GRAFANA_PORT:-3000}
+PROMETHEUS_PORT=${LAB_PROMETHEUS_PORT:-9090}
 
 # Read the pins first, so a missing one stops the run before it changes
 # anything.
@@ -56,12 +58,13 @@ check_port_free() {
 }
 
 preflight() {
-  local out
+  local out repeated
   check_port_number LAB_GATEWAY_PORT "$GATEWAY_PORT"
   check_port_number LAB_GRAFANA_PORT "$GRAFANA_PORT"
-  if [ "$GATEWAY_PORT" = "$GRAFANA_PORT" ] || [ "$GATEWAY_PORT" = "$REGISTRY_PORT" ] ||
-    [ "$GRAFANA_PORT" = "$REGISTRY_PORT" ]; then
-    die "LAB_GATEWAY_PORT, LAB_GRAFANA_PORT and the registry's $REGISTRY_PORT must all differ"
+  check_port_number LAB_PROMETHEUS_PORT "$PROMETHEUS_PORT"
+  repeated=$(printf '%s\n' "$GATEWAY_PORT" "$GRAFANA_PORT" "$PROMETHEUS_PORT" "$REGISTRY_PORT" | sort | uniq -d)
+  if [ -n "$repeated" ]; then
+    die "LAB_GATEWAY_PORT, LAB_GRAFANA_PORT, LAB_PROMETHEUS_PORT and the registry's $REGISTRY_PORT must all differ"
   fi
 
   command -v docker >/dev/null || die "docker isn't installed. Install a Docker-compatible runtime (see README)."
@@ -76,6 +79,7 @@ preflight() {
   if ! cluster_exists; then
     check_port_free "$GATEWAY_PORT" "or pick another port, for example: LAB_GATEWAY_PORT=18080 make up"
     check_port_free "$GRAFANA_PORT" "or pick another port, for example: LAB_GRAFANA_PORT=13000 make up"
+    check_port_free "$PROMETHEUS_PORT" "or pick another port, for example: LAB_PROMETHEUS_PORT=19090 make up"
   fi
   if [ -z "$(container_state "$REGISTRY")" ]; then
     check_port_free "$REGISTRY_PORT" "as the registry's port is fixed: image names contain it."
@@ -85,9 +89,12 @@ preflight() {
 
 # kind.yaml holds the default host ports. Swap in the chosen ones and hand the
 # result to kind on stdin, so the file in the repository stays the one source.
+# t: a line that was changed is done. Without it, a port set to another one's
+# default, such as LAB_GRAFANA_PORT=9090, would be swapped a second time.
 cluster_config() {
-  sed -e "s/hostPort: 8080$/hostPort: $GATEWAY_PORT/" \
-    -e "s/hostPort: 3000$/hostPort: $GRAFANA_PORT/" \
+  sed -e "s/hostPort: 8080$/hostPort: $GATEWAY_PORT/" -e t \
+    -e "s/hostPort: 3000$/hostPort: $GRAFANA_PORT/" -e t \
+    -e "s/hostPort: 9090$/hostPort: $PROMETHEUS_PORT/" \
     "$ROOT/platform/cluster/kind.yaml"
 }
 
@@ -101,10 +108,10 @@ create_cluster() {
   config=$(cluster_config)
   # If kind.yaml's defaults drift from the ones above, the swap silently does
   # nothing. Catch that rather than create a cluster on the wrong ports.
-  for port in "$GATEWAY_PORT" "$GRAFANA_PORT"; do
+  for port in "$GATEWAY_PORT" "$GRAFANA_PORT" "$PROMETHEUS_PORT"; do
     grep -q "hostPort: $port$" <<<"$config" || die "couldn't set hostPort $port in kind.yaml"
   done
-  echo "    host ports: gateway $GATEWAY_PORT, Grafana $GRAFANA_PORT"
+  echo "    host ports: gateway $GATEWAY_PORT, Grafana $GRAFANA_PORT, Prometheus $PROMETHEUS_PORT"
   kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --config=- <<<"$config"
   record fact cluster created
 }
@@ -238,14 +245,17 @@ apply_app_namespace() {
 # The ports the cluster really has, which differ from the requested ones when
 # it was created earlier with other values.
 show_endpoints() {
-  local gateway grafana
+  local gateway grafana prometheus
   gateway=$(docker port "$CLUSTER-control-plane" 30080/tcp)
   grafana=$(docker port "$CLUSTER-control-plane" 30300/tcp)
+  prometheus=$(docker port "$CLUSTER-control-plane" 30090/tcp) ||
+    die "cluster '$CLUSTER' has no port for Prometheus: it was created before the lab had one. Create it again: make down, then make up."
   echo
   echo "Cluster '$CLUSTER' is ready (kubectl context $CONTEXT)."
-  echo "  gateway   http://$gateway"
-  echo "  Grafana   http://$grafana"
-  echo "  registry  localhost:$REGISTRY_PORT"
+  echo "  gateway     http://$gateway"
+  echo "  Grafana     http://$grafana"
+  echo "  Prometheus  http://$prometheus"
+  echo "  registry    localhost:$REGISTRY_PORT"
 }
 
 step "check prerequisites" preflight
