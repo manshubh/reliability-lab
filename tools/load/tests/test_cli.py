@@ -2,7 +2,9 @@
 
 import json
 import os
-from collections.abc import Callable
+import signal
+import subprocess
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,14 @@ from lab_load import k6, lab
 from lab_load.cli import main
 
 RECORDED = json.loads((Path(__file__).parent / "fixtures" / "k6.json").read_text())
+
+
+@pytest.fixture(autouse=True)
+def sigterm() -> Iterator[None]:
+    """Puts back what a SIGTERM does to the tests themselves, which main changes."""
+    before = signal.getsignal(signal.SIGTERM)
+    yield
+    signal.signal(signal.SIGTERM, before)
 
 
 @pytest.mark.parametrize("minutes", ["0", "abc", "-1", "1.5", ""])
@@ -76,7 +86,31 @@ def test_a_sigterm_leaves_no_k6_behind(
     stand_in: Callable[[str, str], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
-    stand_in("k6", f'echo $$ >"{tmp_path}/pid"\nkill -TERM $PPID\nexec /bin/sleep 60')
+    # The pause: see test_ctrl_c_leaves_no_k6_behind.
+    stand_in(
+        "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -TERM $PPID\nexec /bin/sleep 60'
+    )
+    with pytest.raises(SystemExit, match="stopped before the end"):
+        main(["baseline.js", str(tmp_path), "--minutes=2"])
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+
+
+def test_a_second_sigterm_leaves_no_k6_behind_either(
+    stand_in: Callable[[str, str], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kill = subprocess.Popen.kill
+
+    def told_again(process: subprocess.Popen[bytes]) -> None:
+        # In the moment before the clean-up reaches k6.
+        os.kill(os.getpid(), signal.SIGTERM)
+        kill(process)
+
+    monkeypatch.setattr(subprocess.Popen, "kill", told_again)
+    monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
+    stand_in(
+        "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -TERM $PPID\nexec /bin/sleep 60'
+    )
     with pytest.raises(SystemExit, match="stopped before the end"):
         main(["baseline.js", str(tmp_path), "--minutes=2"])
     with pytest.raises(ProcessLookupError):

@@ -44,8 +44,11 @@ def test_an_earlier_summary_is_not_a_result(stand_in: StandIn, tmp_path: Path) -
 
 
 def test_ctrl_c_leaves_no_k6_behind(stand_in: StandIn, tmp_path: Path) -> None:
-    # Once it runs, the stand-in sends its parent what Ctrl-C would.
-    stand_in("k6", f'echo $$ >"{tmp_path}/pid"\nkill -INT $PPID\nexec /bin/sleep 60')
+    # Once it runs, the stand-in sends its parent what Ctrl-C would. Not at once:
+    # Popen may not have returned yet, and there would be no process to stop.
+    stand_in(
+        "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -INT $PPID\nexec /bin/sleep 60'
+    )
     with pytest.raises(KeyboardInterrupt):
         run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
     with pytest.raises(ProcessLookupError):

@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     # Without this, a SIGTERM would end this process at once, and leave k6
     # sending. As an exception, it stops k6 on its way out, as Ctrl-C does.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit("error: stopped before the end"))
+    signal.signal(signal.SIGTERM, _stop)
     try:
         measure(args.script, args.directory, whole_minutes(args.minutes))
     except lab.LoadError as error:
@@ -29,6 +29,13 @@ def main(argv: list[str] | None = None) -> int:
         print("error: stopped before the end, so there is no result", file=sys.stderr)
         return 130
     return 0
+
+
+def _stop(*_: object) -> None:
+    # Only once. uv passes a SIGTERM on, so when both are told to stop, this
+    # gets two. The second would cut the clean-up short, and leave k6 sending.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.exit("error: stopped before the end")
 
 
 def whole_minutes(value: str) -> int:
