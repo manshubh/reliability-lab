@@ -14,14 +14,17 @@ StandIn = Callable[[str, str], None]
 
 
 def run(directory: Path) -> Path:
-    return k6.run(SCRIPT, "127.0.0.1:8080", "127.0.0.1:9090", 2, directory)
+    return k6.run(SCRIPT, "127.0.0.1:8080", "127.0.0.1:9090", {"browse": 250}, 2, directory)
 
 
 def test_a_finished_run_leaves_its_summary(stand_in: StandIn, tmp_path: Path) -> None:
     stand_in("k6", f'echo "$@" >"{tmp_path}/arguments"; echo "{{}}" >"{tmp_path}/k6.json"')
     summary = run(tmp_path)
     arguments = (tmp_path / "arguments").read_text()
-    assert f"--env=GATEWAY=127.0.0.1:8080 --env=MINUTES=2 --env=SUMMARY={summary}" in arguments
+    assert (
+        "--env=GATEWAY=127.0.0.1:8080 --env=MINUTES=2 "
+        f'--env=LIMITS_MS={{"browse": 250}} --env=SUMMARY={summary}'
+    ) in arguments
 
 
 def test_the_measurements_go_to_prometheus(stand_in: StandIn, tmp_path: Path) -> None:

@@ -140,6 +140,12 @@ requires-dist = [
 name = "lab-load"
 version = "0.1.0"
 source = { editable = "load" }
+dependencies = [
+    { name = "lab-slos" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "lab-slos", editable = "slos" }]
 
 [[package]]
 name = "lab-slos"

@@ -1,15 +1,24 @@
 """Run k6, up to the end or not at all."""
 
+import json
 import os
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from lab_load.lab import LoadError
 
 
-def run(script: Path, gateway: str, prometheus: str, minutes: int, directory: Path) -> Path:
+def run(
+    script: Path,
+    gateway: str,
+    prometheus: str,
+    limits_ms: Mapping[str, int],
+    minutes: int,
+    directory: Path,
+) -> Path:
     """Send the script's traffic to the gateway, and return the file with k6's summary.
 
     A k6 that didn't get to the end is an error, though it writes a summary
@@ -24,7 +33,12 @@ def run(script: Path, gateway: str, prometheus: str, minutes: int, directory: Pa
     # The progress bars are for a person: in a log, they are four lines a second.
     if not sys.stdout.isatty():
         command.append("--quiet")
-    settings = {"GATEWAY": gateway, "MINUTES": minutes, "SUMMARY": summary}
+    settings = {
+        "GATEWAY": gateway,
+        "MINUTES": minutes,
+        "LIMITS_MS": json.dumps(limits_ms),
+        "SUMMARY": summary,
+    }
     for name, value in settings.items():
         command.append(f"--env={name}={value}")
     try:

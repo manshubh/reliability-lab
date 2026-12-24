@@ -169,7 +169,7 @@ lint-images:
 # request is sent, so this needs no lab.
 lint-load:
 	@for f in $$($(call repo_files,'load/*.js')); do \
-		k6 inspect --env MINUTES=1 "$$f" >/dev/null || exit 1; echo "$$f loads"; \
+		k6 inspect --env MINUTES=1 --env LIMITS_MS={} "$$f" >/dev/null || exit 1; echo "$$f loads"; \
 	done
 
 .PHONY: test test-go test-slos test-python test-workflows test-dashboards
@@ -289,8 +289,8 @@ rehearse: | require-tools require-helm-diff ## Delete the running lab, then do w
 # leave k6 sending. So the shell gives its place to the runner, which stops k6.
 MINUTES ?= 30
 .PHONY: baseline
-baseline: | require-tools ## Send the lab the same traffic every time, for 30 minutes or MINUTES=, and check that it was all sent (evidence/<run>/baseline/)
-	@cd tools && exec uv run --locked load "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$(MINUTES)"
+baseline: | require-tools ## Send the lab the same traffic every time, for 30 minutes or MINUTES=, and compare what the users saw with what the gateway saw (evidence/<run>/baseline/)
+	@cd tools && exec uv run --locked load "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$(MINUTES)" --slos "$(CURDIR)/reliability/slos"
 
 plan: ## Write plan.json: the experiment groups to run
 gameday: ## Run experiments on the current cluster (GROUP=, EXP=, VARIANT=)

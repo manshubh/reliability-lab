@@ -1,10 +1,13 @@
 // The baseline: what 40 visitors a second do to a healthy lab, the same way
 // every time, so that two runs can be compared. `make baseline` runs it.
 //
-// It needs two settings: MINUTES, how long to send traffic, and GATEWAY, the
-// host and port to send it to.
+// It needs three settings: MINUTES, how long to send traffic, GATEWAY, the host
+// and port to send it to, and LIMITS_MS, how soon each journey must be answered
+// (its latency SLO's threshold), as JSON: {"browse": 250, ...}.
+import { sleep } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
+import { Rate } from 'k6/metrics';
 
 // Requests a second, for each journey.
 const RATES = { browse: 32, 'place-order': 6, 'view-order': 2 };
@@ -18,6 +21,20 @@ const TIMEOUT_SECONDS = 20;
 
 const ITEMS = 1000; // the catalog's ids are 1 to 1000
 const ORDERS_TO_VIEW = 20;
+const LIMITS_MS = JSON.parse(__ENV.LIMITS_MS);
+
+// The gateway counts the orders to view under place-order, like those of the
+// run. In the pause between the two, Prometheus has to read the gateway's
+// counters once: with the first in them, and without the second. It does so
+// every 5 s. The pause leaves room for one reading that fails, and for clocks
+// that are a second apart.
+const PAUSE_SECONDS = 15;
+
+// What the SLOs ask about each request (reliability/slos), so that the answers
+// can be compared with the gateway's. Served is any answer but a 5xx. In time
+// is an answer within the journey's limit, asked of the served ones only.
+const served = new Rate('served');
+const inTime = new Rate('in_time');
 
 // Visitors don't wait for each other. So requests start at a fixed rate,
 // whatever became of the ones before: a load that slowed down with the lab
@@ -68,6 +85,9 @@ function submetrics() {
     thresholds[`http_reqs{scenario:${name}}`] = [];
     thresholds[`http_req_failed{scenario:${name}}`] = [];
     thresholds[`dropped_iterations{scenario:${name}}`] = [];
+    thresholds[`served{scenario:${name}}`] = [];
+    thresholds[`in_time{scenario:${name}}`] = [];
+    thresholds[`http_reqs{scenario:${name},status:0}`] = [];
     // Of the requests that worked. A refused connection takes no time at all,
     // and would make an outage look fast.
     thresholds[`http_req_duration{scenario:${name},expected_response:true}`] = [];
@@ -77,6 +97,10 @@ function submetrics() {
 
 // Runs once, before the clock starts: view-order needs orders to view.
 export function setup() {
+  const beganAt = Date.now() / 1000;
+  for (const name of Object.keys(RATES)) {
+    if (!(name in LIMITS_MS)) exec.test.abort(`LIMITS_MS has no limit for ${name}`);
+  }
   // New for each run. With the keys of an earlier run, the lab would answer
   // with that run's orders and place none.
   const run = `baseline-${Date.now()}`;
@@ -91,7 +115,9 @@ export function setup() {
     }
     orders.push(response.json('id'));
   }
-  return { run, orders };
+  const preparedAt = Date.now() / 1000;
+  sleep(PAUSE_SECONDS);
+  return { run, orders, beganAt, preparedAt, startedAt: Date.now() / 1000 };
 }
 
 // No randomness: the number of a request decides what it asks for, so that
@@ -100,16 +126,24 @@ export function setup() {
 // One request in four reads a page of the catalog, the others one item.
 export function browse() {
   const n = exec.scenario.iterationInTest;
-  get(n % 4 === 0 ? `/catalog?after=${n % ITEMS}` : `/catalog/${item(n)}`);
+  judge(get(n % 4 === 0 ? `/catalog?after=${n % ITEMS}` : `/catalog/${item(n)}`));
 }
 
 export function placeOrder({ run }) {
   const n = exec.scenario.iterationInTest;
-  place(n, `${run}-${n}`);
+  judge(place(n, `${run}-${n}`));
 }
 
 export function viewOrder({ orders }) {
-  get(`/orders/${orders[exec.scenario.iterationInTest % orders.length]}`);
+  judge(get(`/orders/${orders[exec.scenario.iterationInTest % orders.length]}`));
+}
+
+// Status 0 is no answer at all.
+function judge(response) {
+  const ok = response.status > 0 && response.status < 500;
+  served.add(ok);
+  // <=, as in the gateway's histogram buckets.
+  if (ok) inTime.add(response.timings.duration <= LIMITS_MS[exec.scenario.name]);
 }
 
 function item(n) {
@@ -132,10 +166,16 @@ function place(n, key) {
 }
 
 // k6 calls this at the end, in place of printing its own summary.
-export function handleSummary({ metrics }) {
+export function handleSummary({ metrics, setup_data, state }) {
   const planned = {};
   for (const [name, rate] of Object.entries(RATES)) {
     planned[name] = rate * SECONDS;
   }
-  return { [__ENV.SUMMARY || 'stdout']: JSON.stringify({ planned, metrics }, null, 2) };
+  // There is no setup_data when the setup was aborted.
+  const { beganAt, preparedAt, startedAt } = setup_data || {};
+  // Not the time now: before it comes here, k6 sends Prometheus the last of its
+  // measurements, and may wait for it.
+  const endedAt = beganAt + state.testRunDurationMs / 1000;
+  const summary = { planned, preparedAt, startedAt, endedAt, metrics };
+  return { [__ENV.SUMMARY || 'stdout']: JSON.stringify(summary, null, 2) };
 }

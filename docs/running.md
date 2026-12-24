@@ -69,13 +69,34 @@ make baseline MINUTES=1    # to try it out
 - **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
 - **Watched while it runs.** Every 5 seconds, k6 sends what it has measured to Prometheus (see [Metrics](observability.md#metrics)). If Prometheus is away, k6 goes on sending traffic all the same.
 
-At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. The table is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
+At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw). Both are kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
 
 **Failed requests are a result, and the command succeeds.** It fails when the measurement did, and such a run says nothing about the lab:
 
 - A request was due but never sent, because every virtual user was still waiting for an answer.
 - A journey sent less than 95% of its planned requests.
 - k6 didn't get to the end: it was stopped (Ctrl-C), it died, or one of the 20 orders to view wasn't accepted.
+
+It also fails when nobody can say what the gateway saw: Prometheus doesn't answer, couldn't read one of the gateway's pods just before or just after the run, or lost its data, because its own pod was replaced. The first table is kept, as it is right all the same. Whether Prometheus answers is checked before the run too, not only after half an hour.
+
+### What the users saw, and what the gateway saw
+
+The gateway counts what it answers. Ask it about the seconds in which it was dead, and it has nothing to say, which isn't the same as "nothing went wrong". k6 still knows: it plays the users, from outside. So the run ends with both accounts, side by side. This is a run of one minute, in which the gateway had no pod for 20 seconds (only `browse` is shown):
+
+| Journey | | Users | Gateway | Gap |
+| --- | --- | ---: | ---: | ---: |
+| browse | requests | 1,920 | 1,559 | **+361** |
+| browse | 5xx answers | 0 | 0 | 0 |
+| browse | no answer | 461 | 141 | **+320** |
+| browse | in time (250 ms) | 58.87% | 100.00% | **-41.13** |
+
+Of the 461 requests without an answer, 320 never reached the gateway. The other 141 did, once it was back, but their users had given up by then. The gateway writes that down with the code 499. Another 41 requests were answered by the old pods in their last seconds, after Prometheus had read them for the last time. So 361 are missing from the gateway's count: 320 and 41. And of the requests that were answered, four in ten had waited for the gateway to come back, which it never knew.
+
+- **5xx answers** and **no answer** are what the users got instead of being served. "Failed" in the first table has the 4xx too: this traffic asks for nothing that should be refused. The availability [SLO](slos.md) has only the 5xx, so a 499 passes for good there.
+- **In time** is the latency SLO: of the requests served, the share answered within its threshold. The users' share can be a little lower on a good day, because they are further away: on average, k6 waited 0.5 to 3 ms longer than the gateway measured. From one percentage point on, it is marked as a gap. In a run of one minute, that is only two of `view-order`'s 120 requests.
+- **The counts are exact.** Prometheus's `increase()` estimates, and says 20.8 for 20 requests. So the tool reads the samples as they are stored, and adds up what each of the gateway's pods counted from just before the start to just after the end. The 20 orders to view go through the gateway as well. To keep them out of the count, k6 pauses for 15 seconds between them and the start.
+
+On a good day, both sides agree to the last request. **A gap is a result too, and the command succeeds.** The page lists what a gap can mean, but the numbers can't tell which it was. One cause is easy to miss: Prometheus reads each pod of the gateway every 5 seconds, so a pod that dies takes its last counts with it. In two trials of one minute, killing one of the two pods took 22 and 48 of the 2,400 requests out of the count, though every user had an answer.
 
 ## What the lab costs to run
 

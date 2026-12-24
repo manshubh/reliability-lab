@@ -2,10 +2,13 @@
 # Not "load", like the folder (see ../dashboards/pyproject.toml).
 name = "lab-load"
 version = "0.1.0"
-description = "Sends the baseline traffic to the running lab with k6, and tells a valid run from a failed measurement."
+description = "Sends the baseline traffic to the running lab with k6, and compares what the users saw with what the gateway counted."
 requires-python = ">=3.14,<3.15"
-# Python's standard library is enough: k6 sends the traffic and does the sums.
-dependencies = []
+dependencies = ["lab-slos"]
+
+[tool.uv.sources]
+# The workspace's own, never a package of that name on PyPI.
+lab-slos = { workspace = true }
 
 [project.scripts]
 load = "lab_load.cli:main"

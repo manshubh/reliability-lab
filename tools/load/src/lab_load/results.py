@@ -19,6 +19,24 @@ class Latency:
 
 
 @dataclass(frozen=True)
+class Seen:
+    """One side's account of a journey: the users', or the gateway's."""
+
+    requests: int
+    # Answered with a 5xx.
+    errors: int
+    # Not answered at all, for the users. For the gateway, those whose user had
+    # left before the answer. It never knows of a request that didn't reach it.
+    unanswered: int
+    # Of those served, the ones within the limit of the journey's latency SLO.
+    in_time: int
+
+    @property
+    def served(self) -> int:
+        return self.requests - self.errors - self.unanswered
+
+
+@dataclass(frozen=True)
 class Journey:
     name: str
     planned: int
@@ -29,10 +47,21 @@ class Journey:
     failed: int
     # None when no request worked.
     latency: Latency | None
+    seen: Seen
 
 
-def read(summary: Path) -> list[Journey]:
-    """The journeys in the file that load/baseline.js has k6 write."""
+@dataclass(frozen=True)
+class Run:
+    # By this machine's clock: when the last order to view was placed, when the
+    # traffic began, after a pause, and when it had ended.
+    prepared: float
+    started: float
+    ended: float
+    journeys: list[Journey]
+
+
+def read(summary: Path) -> Run:
+    """What is in the file that load/baseline.js has k6 write."""
     recorded = json.loads(summary.read_text())
 
     def values(metric: str, tags: str) -> dict[str, float]:
@@ -47,6 +76,10 @@ def read(summary: Path) -> list[Journey]:
         # passes are the failures.
         failed = int(values("http_req_failed", scenario)["passes"])
         times = values("http_req_duration", f"{scenario},expected_response:true")
+        # Rates too, of served to not served, and of in time to late.
+        unserved = int(values("served", scenario)["fails"])
+        in_time = int(values("in_time", scenario)["passes"])
+        unanswered = int(values("http_reqs", f"{scenario},status:0")["count"])
         journeys.append(
             Journey(
                 name=name,
@@ -58,9 +91,15 @@ def read(summary: Path) -> list[Journey]:
                 latency=Latency(times["med"], times["p(99)"], times["max"])
                 if sent > failed
                 else None,
+                seen=Seen(
+                    requests=sent,
+                    errors=unserved - unanswered,
+                    unanswered=unanswered,
+                    in_time=in_time,
+                ),
             )
         )
-    return journeys
+    return Run(recorded["preparedAt"], recorded["startedAt"], recorded["endedAt"], journeys)
 
 
 def problems(journeys: list[Journey]) -> list[str]:

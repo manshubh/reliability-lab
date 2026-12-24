@@ -1,0 +1,65 @@
+"""Ask the lab's Prometheus."""
+
+import http.client
+import json
+import time
+import urllib.parse
+from typing import Any
+
+from lab_load.lab import LoadError
+
+# How far the clocks of this machine and of the one Docker runs on, which on
+# macOS is a VM, may be apart. A run's counts are found by the time on both.
+CLOCKS_APART_SECONDS = 1
+
+# A sample is a time, in seconds, and the counter's value then.
+type Samples = list[tuple[float, float]]
+
+
+class Prometheus:
+    def __init__(self, address: str) -> None:
+        self.address = address
+
+    def check(self) -> None:
+        """Stop, with the fix, unless it answers now, and its clock shows the time it is here."""
+        before = time.time()
+        _, answer = self._ask("time()")
+        there = float(answer)
+        if not before - CLOCKS_APART_SECONDS < there < time.time() + CLOCKS_APART_SECONDS:
+            raise LoadError(
+                f"Prometheus's clock is {there - before:+.1f} s from this machine's, so its "
+                "counts can't be matched to the run. Restart your Docker runtime."
+            )
+
+    def latest(self, query: str) -> list[float]:
+        """The value of each series that a query returns now."""
+        return [float(series["value"][1]) for series in self._ask(query)]
+
+    def samples(self, selector: str, seconds: int) -> list[Samples]:
+        """Everything stored in the last `seconds` for each series that selector matches."""
+        return [
+            [(at, float(value)) for at, value in series["values"]]
+            for series in self._ask(f"{selector}[{seconds}s]")
+        ]
+
+    def _ask(self, query: str) -> Any:
+        path = "/api/v1/query?" + urllib.parse.urlencode({"query": query})
+        # Not urllib.request, which would ask a proxy if one is set up.
+        connection = http.client.HTTPConnection(self.address, timeout=10)
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            body = response.read()
+        except (OSError, http.client.HTTPException) as error:
+            raise LoadError(
+                f"Prometheus doesn't answer on {self.address} ({error}). "
+                "'make up' repairs it, and 'make smoke' shows what is broken."
+            ) from None
+        finally:
+            connection.close()
+        if response.status != 200:
+            raise LoadError(
+                f"Prometheus answers {response.status} on {self.address}: "
+                f"{body.decode(errors='replace')[:200]}"
+            )
+        return json.loads(body)["data"]["result"]
