@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from lab_load.lab import LoadError, gateway
+from lab_load.lab import LoadError, gateway, prometheus
 
 StandIn = Callable[[str, str], None]
 
@@ -63,3 +63,14 @@ def test_no_lab(stand_in: StandIn) -> None:
 def test_no_docker(stand_in: StandIn) -> None:
     with pytest.raises(LoadError, match="docker isn't installed"):
         gateway()
+
+
+def test_prometheus_has_a_port_of_its_own(stand_in: StandIn) -> None:
+    stand_in("docker", '[ "$*" = "port lab-control-plane 30090/tcp" ] && echo 127.0.0.1:19090')
+    assert prometheus() == "127.0.0.1:19090"
+
+
+def test_a_cluster_from_before_prometheus_had_a_port(stand_in: StandIn) -> None:
+    stand_in("docker", "echo \"no public port '30090/tcp' published\" >&2; exit 1")
+    with pytest.raises(LoadError, match="'make down', then 'make up'"):
+        prometheus()

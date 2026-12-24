@@ -6,18 +6,31 @@ from pathlib import Path
 
 import pytest
 
-from lab_load.k6 import run
+from lab_load import k6
 from lab_load.lab import LoadError
 
 SCRIPT = Path("baseline.js")
 StandIn = Callable[[str, str], None]
 
 
+def run(directory: Path) -> Path:
+    return k6.run(SCRIPT, "127.0.0.1:8080", "127.0.0.1:9090", 2, directory)
+
+
 def test_a_finished_run_leaves_its_summary(stand_in: StandIn, tmp_path: Path) -> None:
     stand_in("k6", f'echo "$@" >"{tmp_path}/arguments"; echo "{{}}" >"{tmp_path}/k6.json"')
-    summary = run(SCRIPT, "127.0.0.1:8080", 2, tmp_path)
+    summary = run(tmp_path)
     arguments = (tmp_path / "arguments").read_text()
     assert f"--env=GATEWAY=127.0.0.1:8080 --env=MINUTES=2 --env=SUMMARY={summary}" in arguments
+
+
+def test_the_measurements_go_to_prometheus(stand_in: StandIn, tmp_path: Path) -> None:
+    show = 'echo "$@" "$K6_OTEL_HTTP_EXPORTER_ENDPOINT$K6_OTEL_HTTP_EXPORTER_URL_PATH"'
+    stand_in("k6", f'{show} >"{tmp_path}/output"; echo "{{}}" >"{tmp_path}/k6.json"')
+    run(tmp_path)
+    output = (tmp_path / "output").read_text()
+    assert "--out=opentelemetry" in output
+    assert "127.0.0.1:9090/api/v1/otlp/v1/metrics" in output
 
 
 def test_a_run_that_aborts_is_an_error_that_says_why(stand_in: StandIn, tmp_path: Path) -> None:
@@ -27,20 +40,20 @@ def test_a_run_that_aborts_is_an_error_that_says_why(stand_in: StandIn, tmp_path
     log = f"printf '%s\\n' '{aborted}' >'{tmp_path}/k6.log'"
     stand_in("k6", f"{summary}\n{log}\nexit 108")
     with pytest.raises(LoadError, match=r'test aborted: status 503, \{"error":"no"\}'):
-        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+        run(tmp_path)
 
 
 def test_a_k6_that_is_killed_is_an_error(stand_in: StandIn, tmp_path: Path) -> None:
     stand_in("k6", "kill -9 $$")
     with pytest.raises(LoadError, match="no result: exit code -9"):
-        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+        run(tmp_path)
 
 
 def test_an_earlier_summary_is_not_a_result(stand_in: StandIn, tmp_path: Path) -> None:
     (tmp_path / "k6.json").write_text("{}")
     stand_in("k6", "exit 0")
     with pytest.raises(LoadError, match="no result: exit code 0"):
-        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+        run(tmp_path)
 
 
 def test_ctrl_c_leaves_no_k6_behind(stand_in: StandIn, tmp_path: Path) -> None:
@@ -50,11 +63,11 @@ def test_ctrl_c_leaves_no_k6_behind(stand_in: StandIn, tmp_path: Path) -> None:
         "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -INT $PPID\nexec /bin/sleep 60'
     )
     with pytest.raises(KeyboardInterrupt):
-        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+        run(tmp_path)
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
 
 
 def test_no_k6(stand_in: StandIn, tmp_path: Path) -> None:
     with pytest.raises(LoadError, match="make baseline"):
-        run(SCRIPT, "127.0.0.1:8080", 1, tmp_path)
+        run(tmp_path)

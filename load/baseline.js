@@ -22,10 +22,14 @@ const ORDERS_TO_VIEW = 20;
 // Visitors don't wait for each other. So requests start at a fixed rate,
 // whatever became of the ones before: a load that slowed down with the lab
 // would hide the very slowness it is there to find.
-function journey(rate, run) {
+function journey(name, run) {
+  const rate = RATES[name];
   return {
     executor: 'constant-arrival-rate',
     exec: run,
+    // What the gateway's series call it, so that one query fits both. k6 doesn't
+    // put it on dropped_iterations, so the summary goes by scenario.
+    tags: { journey: name },
     rate,
     // Ends 10 ms early. The next request is due at the very end, and k6
     // sends it or not, as it happens: two runs would differ by a request.
@@ -40,10 +44,14 @@ function journey(rate, run) {
 
 export const options = {
   scenarios: {
-    browse: journey(RATES.browse, 'browse'),
-    'place-order': journey(RATES['place-order'], 'placeOrder'),
-    'view-order': journey(RATES['view-order'], 'viewOrder'),
+    browse: journey('browse', 'browse'),
+    'place-order': journey('place-order', 'placeOrder'),
+    'view-order': journey('view-order', 'viewOrder'),
   },
+  // Each combination of tags is a set of series in Prometheus. By default the
+  // URL is a tag too, and a thousand items make a thousand sets: one run added
+  // 131,000 series, to the 35,000 of the whole lab.
+  systemTags: ['scenario', 'status', 'error_code', 'expected_response'],
   // noConnectionReuse stays off: each virtual user keeps its connection open
   // between requests, as a browser does. The gateway has two pods, and which
   // one serves a visitor is decided once per connection. With a new one for

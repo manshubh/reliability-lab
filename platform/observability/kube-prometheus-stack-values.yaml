@@ -176,9 +176,10 @@ prometheus:
     # change it or drop it: `make smoke` checks what is really stored.
     enableFeatures:
       - created-timestamp-zero-ingestion
-    # Prometheus accepts pushed samples on /api/v1/write, so the load
-    # generator can send its own measurements next to the gateway's.
-    enableRemoteWriteReceiver: true
+    # Prometheus scrapes everything but k6, which runs outside the cluster, and
+    # only for as long as `make baseline` does. So k6 sends what it measures, to
+    # /api/v1/otlp (OTLP is OpenTelemetry's protocol): some 600 series.
+    enableOTLPReceiver: true
     # Pick up monitors and rules from every namespace, whatever their labels.
     # By default the chart only takes those labelled with its release, but
     # the lab keeps each monitor next to what it scrapes.

@@ -67,6 +67,7 @@ make baseline MINUTES=1    # to try it out
 - **At a fixed rate.** Users don't wait for each other, so each request starts when it is due, whatever became of the ones before. A load that slowed down with the lab would hide the slowness it is there to find.
 - **Never random.** The number of a request decides what it asks for. Only the orders' `Idempotency-Key`s are new in each run: with the old ones, the lab would answer with the old orders and place none.
 - **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
+- **Watched while it runs.** Every 5 seconds, k6 sends what it has measured to Prometheus (see [Metrics](observability.md#metrics)). If Prometheus is away, k6 goes on sending traffic all the same.
 
 At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. The table is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
 

@@ -1,5 +1,6 @@
 """Run k6, up to the end or not at all."""
 
+import os
 import re
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 from lab_load.lab import LoadError
 
 
-def run(script: Path, gateway: str, minutes: int, directory: Path) -> Path:
+def run(script: Path, gateway: str, prometheus: str, minutes: int, directory: Path) -> Path:
     """Send the script's traffic to the gateway, and return the file with k6's summary.
 
     A k6 that didn't get to the end is an error, though it writes a summary
@@ -19,7 +20,7 @@ def run(script: Path, gateway: str, minutes: int, directory: Path) -> Path:
     # summary must not be taken for this one's, and k6 would add to its log.
     summary.unlink(missing_ok=True)
     log.unlink(missing_ok=True)
-    command = ["k6", "run", f"--log-output=file={log}"]
+    command = ["k6", "run", f"--log-output=file={log}", "--out=opentelemetry"]
     # The progress bars are for a person: in a log, they are four lines a second.
     if not sys.stdout.isatty():
         command.append("--quiet")
@@ -27,7 +28,9 @@ def run(script: Path, gateway: str, minutes: int, directory: Path) -> Path:
     for name, value in settings.items():
         command.append(f"--env={name}={value}")
     try:
-        process = subprocess.Popen([*command, str(script)])
+        process = subprocess.Popen(
+            [*command, str(script)], env=os.environ | _to_prometheus(prometheus)
+        )
     except FileNotFoundError:
         raise LoadError("k6 isn't on PATH. Run this through 'make baseline'.") from None
     try:
@@ -41,6 +44,19 @@ def run(script: Path, gateway: str, minutes: int, directory: Path) -> Path:
     if code != 0 or not summary.is_file():
         raise LoadError(f"k6 left no result: {_last_error(log) or f'exit code {code}'}")
     return summary
+
+
+def _to_prometheus(address: str) -> dict[str, str]:
+    """Settings of k6's opentelemetry output: send every measurement to Prometheus."""
+    return {
+        "K6_OTEL_EXPORTER_PROTOCOL": "http/protobuf",
+        "K6_OTEL_HTTP_EXPORTER_ENDPOINT": address,
+        "K6_OTEL_HTTP_EXPORTER_URL_PATH": "/api/v1/otlp/v1/metrics",
+        # Plain HTTP. Prometheus listens on this machine only.
+        "K6_OTEL_HTTP_EXPORTER_INSECURE": "true",
+        # As often as Prometheus reads everything else.
+        "K6_OTEL_EXPORT_INTERVAL": "5s",
+    }
 
 
 def _last_error(log: Path) -> str | None:

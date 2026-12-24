@@ -46,13 +46,14 @@ def whole_minutes(value: str) -> int:
 
 def measure(script: Path, directory: Path, minutes: int) -> None:
     gateway = lab.gateway()
+    prometheus = lab.prometheus()
     directory.mkdir(parents=True, exist_ok=True)
     page = directory / "summary.md"
     # If this run fails, an earlier one's page must not pass for its result.
     page.unlink(missing_ok=True)
     print(f"Sending {script.stem} traffic to {gateway} for {minutes} min", flush=True)
     started = _now()
-    journeys = results.read(k6.run(script, gateway, minutes, directory))
+    journeys = results.read(k6.run(script, gateway, prometheus, minutes, directory))
     text = f"{results.table(journeys)}\n\nFrom {started} to {_now()}.\n"
     problems = results.problems(journeys)
     if problems:

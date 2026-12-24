@@ -40,12 +40,13 @@ def recorded_run(monkeypatch: pytest.MonkeyPatch, dropped: int) -> None:
         "dropped_iterations{scenario:browse}": {"values": {"count": dropped}},
     }
 
-    def run(script: Path, gateway: str, minutes: int, directory: Path) -> Path:
+    def run(script: Path, gateway: str, prometheus: str, minutes: int, directory: Path) -> Path:
         summary = directory / "k6.json"
         summary.write_text(json.dumps({**RECORDED, "metrics": metrics}))
         return summary
 
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
+    monkeypatch.setattr(lab, "prometheus", lambda: "127.0.0.1:9090")
     monkeypatch.setattr(k6, "run", run)
 
 
@@ -86,6 +87,7 @@ def test_a_sigterm_leaves_no_k6_behind(
     stand_in: Callable[[str, str], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
+    monkeypatch.setattr(lab, "prometheus", lambda: "127.0.0.1:9090")
     # The pause: see test_ctrl_c_leaves_no_k6_behind.
     stand_in(
         "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -TERM $PPID\nexec /bin/sleep 60'
@@ -108,6 +110,7 @@ def test_a_second_sigterm_leaves_no_k6_behind_either(
 
     monkeypatch.setattr(subprocess.Popen, "kill", told_again)
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
+    monkeypatch.setattr(lab, "prometheus", lambda: "127.0.0.1:9090")
     stand_in(
         "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -TERM $PPID\nexec /bin/sleep 60'
     )
