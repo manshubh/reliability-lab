@@ -60,6 +60,14 @@ To test the whole path, `make alert-test` fires a real alert, `AlertPathTest`, a
 
 Every alert links to a runbook in `docs/runbooks/`, on branch `main` on GitHub, where whoever is paged can open it. So `make alert-test` fails on a runbook that isn't pushed yet, after making every other check.
 
+`make test` keeps those links and pages complete, without a lab or a network:
+
+- **Every alert** is a `page` or a `ticket` ([what that means](policies/severity.md)), has a summary and a link to a dashboard, and links to its own runbook in the repository: the alert's name begins with the runbook's.
+- **Every runbook** has the same six sections, each with something in it: What it means, Who is affected, First checks, Mitigation, Escalation, Related experiments.
+- **No alert is forgotten.** The Makefile names the files with alerts (`test-runbooks`), and an alert in any other YAML file in `app/`, `platform/` or `reliability/` is an error.
+
+It can't tell whether a page helps, only that its sections are there. Nor does it open a link: `make alert-test` does that, for the runbook of the test alert alone.
+
 ## Logs
 
 `kubectl logs` reads a container's log file on its node, so a pod's logs go with the pod: once a rollout, a drain or an experiment has deleted it, they are gone, which is just when an incident needs them. So every pod's lines are copied, as they are written, to [Loki](https://grafana.com/oss/loki/), in namespace `monitoring`, and Grafana queries them there. The files are in `platform/observability/`.

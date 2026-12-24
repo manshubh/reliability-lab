@@ -1,9 +1,10 @@
-"""Command line entry point: ``repo-checks workflows [PATH ...] | images FILE ...``."""
+"""Command line entry point: ``repo-checks workflows | images | runbooks``, each with its files."""
 
 import argparse
 import sys
 from pathlib import Path
 
+from repo_checks import runbooks
 from repo_checks.images import images, is_pinned
 from repo_checks.workflows import check_workflow, workflow_files
 
@@ -36,6 +37,20 @@ def main(argv: list[str] | None = None) -> int:
         help="rendered Kubernetes manifests, a Dockerfile, .ko.yaml or versions.yaml",
     )
 
+    runbooks_command = commands.add_parser(
+        "runbooks", help="check that every alert leads to a complete runbook"
+    )
+    runbooks_command.add_argument(
+        "paths", metavar="FILE", nargs="+", type=Path, help="PrometheusRule files with alerts"
+    )
+    runbooks_command.add_argument(
+        "--repository",
+        metavar="DIR",
+        type=Path,
+        required=True,
+        help="the repository, with the runbooks, and where an alert may be in a file not named",
+    )
+
     args = parser.parse_args(argv)
     missing = [p for p in args.paths if not p.exists()]
     if missing:
@@ -43,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "images":
         return _images(args.paths)
+    if args.command == "runbooks":
+        return _runbooks(args.repository, args.paths)
     return _workflows(args.paths)
 
 
@@ -70,6 +87,18 @@ def _images(paths: list[Path]) -> int:
         )
         return 1
     print(f"images: {len(found)} reference(s) in {len(paths)} file(s), every one has a digest")
+    return 0
+
+
+def _runbooks(repository: Path, files: list[Path]) -> int:
+    problems = list(runbooks.check(repository, files))
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        return 1
+    alerts = sum(len(runbooks.alerts(file)) for file in files)
+    pages = len(runbooks.runbooks(repository))
+    print(f"runbooks: {alerts} alert(s) in {len(files)} file(s), {pages} runbook(s), all complete")
     return 0
 
 

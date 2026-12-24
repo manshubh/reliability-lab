@@ -1,0 +1,38 @@
+# Three alerts that have all they need, in two groups, next to a rule that is
+# no alert.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orders
+spec:
+  groups:
+    - name: orders
+      rules:
+        - record: orders:failed:rate2m
+          expr: rate(orders_failed_total[2m])
+        - alert: OrdersFail
+          expr: orders:failed:rate2m > 0
+          labels:
+            severity: page
+          annotations:
+            summary: Orders are refused.
+            runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/OrdersFail.md
+            dashboard_url: http://localhost:3000/d/orders
+    - name: orders-burn
+      rules:
+        - alert: OrdersFailFastBurn
+          expr: orders:failed:rate2m > 9
+          labels:
+            severity: page
+          annotations:
+            summary: Many orders are refused.
+            runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/OrdersFail.md
+            dashboard_url: http://localhost:3000/d/fast
+        - alert: OrdersFailSlowBurn
+          expr: orders:failed:rate2m > 3
+          labels:
+            severity: page
+          annotations:
+            summary: Some orders are refused.
+            runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/OrdersFail.md
+            dashboard_url: http://localhost:3000/d/slow

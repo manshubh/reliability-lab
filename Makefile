@@ -172,8 +172,8 @@ lint-load:
 		k6 inspect --env MINUTES=1 --env LIMITS_MS={} "$$f" >/dev/null || exit 1; echo "$$f loads"; \
 	done
 
-.PHONY: test test-go test-slos test-python test-workflows test-dashboards test-alerts
-test: test-go test-slos test-python test-workflows test-dashboards test-alerts ## Run every test and repository check
+.PHONY: test test-go test-slos test-python test-workflows test-dashboards test-alerts test-runbooks
+test: test-go test-slos test-python test-workflows test-dashboards test-alerts test-runbooks ## Run every test and repository check
 
 # -count=1 turns off Go's cache of test results. Go watches only the files
 # inside its module, app/, and some tests read others: the database's image
@@ -209,6 +209,14 @@ test-dashboards:
 test-alerts:
 	$(PY) slos check-alerts ../reliability/slos ../reliability/alerts/slos.yaml --promtool-files "$(CACHE)/alerts"
 
+# Every alert says how urgent it is and links to a runbook that is there, and
+# every runbook has all its sections. The files are named one by one, so that
+# this fails when one of them is gone. An alert in any other manifest fails it
+# too, until its file is named here.
+test-runbooks:
+	$(PY) repo-checks runbooks ../reliability/alerts/slos.yaml \
+		../platform/observability/alert-path-test.yaml --repository ..
+
 .PHONY: dashboards alerts
 dashboards: | require-tools ## Write the Grafana dashboards' JSON from their code in tools/dashboards and the SLO files
 	$(PY) dashboards write ../reliability/dashboards --slos ../reliability/slos
@@ -220,7 +228,7 @@ alerts: | require-tools ## Write the Prometheus rules that warn when a promise i
 # `make lint`. Make runs require-tools once per invocation, not once per check.
 lint-yaml lint-markdown lint-links lint-shell lint-docker lint-workflows lint-editorconfig \
 	lint-go lint-python lint-kubernetes lint-images lint-load test-go test-python test-workflows \
-	test-slos test-dashboards test-alerts: | require-tools
+	test-slos test-dashboards test-alerts test-runbooks: | require-tools
 
 .PHONY: pr
 pr: lint test ## Run exactly what the pull request check runs
