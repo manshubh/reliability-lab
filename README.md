@@ -65,12 +65,21 @@ Metrics show that something is wrong, alerts tell somebody, and logs help to fin
 
 At rest, all of it takes about 4 GB of memory, so it fits on a free GitHub runner ([measurements](docs/budget.md)).
 
+## Finding the cause
+
+When something breaks, the next question is why. An agent will read the recorded metrics, logs and events, without being told what was broken, and name the likely cause. [Temporal](https://temporal.io) runs its steps, so a crash doesn't lose the finished ones:
+
+![Animation of a recorded prototype run: an LLM asks read-only tools one question at a time, and each result gets an evidence ID. The worker is killed during the fourth call, and a second worker repeats only that call. The agent answers that payments returned errors since 11:39:40 and cites three pieces of evidence. Code compares the answer with the fault that was really injected. A planned eval repeats this on recordings kept aside, and passes at 70% precision and 50% recall, if it also beats an if/else script.](docs/media/investigator.gif)
+
+The lab caused the incident, so it knows the real answer, and code can score the agent. The agent only explains results: it never decides whether an experiment passed. This part is planned. The run above comes from a prototype, and one run doesn't show how often it is right.
+
 ## Roadmap
 
 - [x] One entry point, and every file checked on every pull request
 - [x] The shop and its monitoring
 - [ ] **Next:** targets (SLOs), alerts when they are at risk, and runbooks
 - [ ] Experiments as data files, a runner that grades them, and a report
+- [ ] An agent that finds the cause of an incident, and is scored on it
 - [ ] Nightly runs and a public site with the history
 - [ ] Gradual rollouts that undo a bad release on their own
 - [ ] Capacity limits, lost nodes and other platform faults
