@@ -19,9 +19,9 @@ The point is evidence rather than claims. Each experiment states a hypothesis wi
 
 ## Roadmap
 
-1. **Foundations:** one entry point, and every file checked on every pull request. *(in progress)*
-2. **The system and its telemetry:** four small Go services and Postgres on a local cluster, with metrics, logs and dashboards.
-3. **Defining reliability:** SLOs, burn-rate alerts, runbooks and a baseline traffic profile.
+1. **Foundations:** one entry point, and every file checked on every pull request. *(done)*
+2. **The system and its telemetry:** four small Go services and Postgres on a local cluster, with metrics, logs and dashboards. *(done)*
+3. **Defining reliability:** SLOs, burn-rate alerts, runbooks and a baseline traffic profile. *(next)*
 4. **The game day engine:** experiments as data files, a runner that judges them, and a report per run.
 5. **Nightly runs and a public site** with history and trends.
 6. **Safe change:** gradual rollouts that roll back on their own.
