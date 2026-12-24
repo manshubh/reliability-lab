@@ -128,7 +128,8 @@ def written(tmp_path: Path) -> Path:
 
 
 def check(slos: Path, file: Path) -> int:
-    return main(["check-alerts", str(slos), str(file)])
+    folder = file.parent / "promtool"
+    return main(["check-alerts", str(slos), str(file), "--promtool-files", str(folder)])
 
 
 def test_what_was_written_passes_the_check(written: Path) -> None:

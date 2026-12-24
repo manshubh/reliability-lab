@@ -203,9 +203,11 @@ test-dashboards:
 	$(PY) dashboards check ../reliability/dashboards --slos ../reliability/slos
 
 # The committed alerts must be the ones the SLO files ask for, for the same
-# reason.
+# reason. Then promtool plays outages and quiet days to them, without a cluster,
+# to see that each fires and ends when it should. Its files stay in .cache/, so
+# that you can read them.
 test-alerts:
-	$(PY) slos check-alerts ../reliability/slos ../reliability/alerts/slos.yaml
+	$(PY) slos check-alerts ../reliability/slos ../reliability/alerts/slos.yaml --promtool-files "$(CACHE)/alerts"
 
 .PHONY: dashboards alerts
 dashboards: | require-tools ## Write the Grafana dashboards' JSON from their code in tools/dashboards and the SLO files

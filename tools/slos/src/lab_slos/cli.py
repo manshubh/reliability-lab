@@ -5,7 +5,7 @@ import difflib
 import sys
 from pathlib import Path
 
-from lab_slos import alerts, gateway
+from lab_slos import alert_tests, alerts, gateway
 from lab_slos.files import Slo, SloError, load
 
 
@@ -19,7 +19,9 @@ def main(argv: list[str] | None = None) -> int:
         "write-alerts", help="write the Prometheus rules that the SLO files ask for into FILE"
     )
     check_alerts = commands.add_parser(
-        "check-alerts", help="fail unless FILE holds exactly what write-alerts would put there"
+        "check-alerts",
+        help="fail unless FILE holds exactly what write-alerts would put there, and its alerts "
+        "pass their tests",
     )
     for command in (check, write_alerts, check_alerts):
         command.add_argument(
@@ -41,6 +43,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     for command in (write_alerts, check_alerts):
         command.add_argument("file", metavar="FILE", type=Path, help="the rules' file")
+    check_alerts.add_argument(
+        "--promtool-files",
+        metavar="DIR",
+        type=Path,
+        required=True,
+        help="where to put what promtool reads: each SLO's rules, and their tests",
+    )
     args = parser.parse_args(argv)
     if not args.directory.is_dir():
         parser.error(f"no such folder: {args.directory}")
@@ -62,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {args.file}")
             return 0
         case _:
-            return _check_alerts(args.file, slos)
+            return _check_alerts(args.file, slos, args.promtool_files)
 
 
 def _check(directory: Path, slos: list[Slo], routes: Path, values: Path) -> int:
@@ -75,7 +84,7 @@ def _check(directory: Path, slos: list[Slo], routes: Path, values: Path) -> int:
     return 0
 
 
-def _check_alerts(file: Path, slos: list[Slo]) -> int:
+def _check_alerts(file: Path, slos: list[Slo], promtool_files: Path) -> int:
     committed = file.read_text(encoding="utf-8") if file.is_file() else ""
     generated = alerts.render(slos)
     if committed != generated:
@@ -95,7 +104,10 @@ def _check_alerts(file: Path, slos: list[Slo]) -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"alerts: {file} is what the SLO files ask for")
+    if failures := alert_tests.run(slos, file, promtool_files):
+        print(failures, f"{file}: its alerts fail their tests", sep="\n", file=sys.stderr)
+        return 1
+    print(f"alerts: {file} is what the SLO files ask for, and every alert works")
     return 0
 
 
