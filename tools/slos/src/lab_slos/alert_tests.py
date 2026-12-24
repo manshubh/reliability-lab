@@ -103,6 +103,11 @@ def _stories(slo: Slo) -> dict[str, dict[str, Any]]:
             "input_series": _traffic(slo, _count(0, (CALM, 0), start=(1000, 1000))),
             "promql_expr_test": [_quiet_until(CALM), _no_share_at(CALM)],
         },
+        # With hardly any traffic, every share is a large one. promtool scrapes
+        # and evaluates in the same moment, so that increase() counts exactly.
+        "one bad answer, and no other": _alone(slo, 1, fires=False),
+        "nine bad answers, and no others": _alone(slo, 9, fires=False),
+        "a dozen bad answers, and no others": _alone(slo, 12, fires=True),
         "one of the two gateway pods is replaced": {
             "input_series": _replaced_pod(slo, rate // 2),
             "promql_expr_test": [
@@ -126,6 +131,15 @@ def _stories(slo: Slo) -> dict[str, dict[str, Any]]:
             "promql_expr_test": [_quiet_until(stop), _no_share_at(stop)],
         }
     return stories
+
+
+def _alone(slo: Slo, bad: int, *, fires: bool) -> dict[str, Any]:
+    counts = [(0, 0)] * (CALM // STEP) + [(0, bad)] * (TROUBLE // STEP)
+    return {
+        "input_series": _traffic(slo, counts),
+        "promql_expr_test": [] if fires else [_quiet_until(CALM + TROUBLE)],
+        "alert_rule_test": [_alert(slo, burn, CALM, fires=True) for burn in EXPECTED if fires],
+    }
 
 
 def _replaced_pod(slo: Slo, rate: int) -> list[dict[str, str]]:

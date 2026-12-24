@@ -48,6 +48,13 @@ WINDOWS = ("30s", "2m", "12m")
 # would nearly halve it again, but every alert would end 15 s later.
 KEEP_FIRING_FOR = "15s"
 
+# How many bad answers an alert's long window must hold, whatever their share:
+# with hardly any traffic, a single failure is a large one. Ten, because that
+# delays nothing under the baseline load, where no alert fires for fewer than 17
+# (see docs/slos.md). It is a guard, not a measurement: increase() estimates, and
+# can count the first failures ever as up to twice as many, for a moment.
+ENOUGH = 10
+
 RUNBOOKS = "https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks"
 DASHBOARD = "http://localhost:3000/d/lab-journeys"
 
@@ -112,6 +119,24 @@ def bad_ratio(slo: Slo, window: str) -> str:
             )
 
 
+def _bad_answers(slo: Slo, window: str) -> str:
+    """Return the PromQL for the number of bad answers."""
+    match slo.indicator:
+        case Availability():
+            failed = f'traefik_router_requests_total{{journey="{slo.journey}",code=~"5.."}}'
+            return f"sum(increase({failed}[{window}]))"
+        case Latency():
+            answers = "traefik_router_request_duration_seconds"
+            served = f'journey="{slo.journey}",code!~"5.."'
+            fast = f'{answers}_bucket{{{served},le="{slo.indicator.bucket}"}}'
+            return (
+                "(\n"
+                f"    sum(increase({answers}_count{{{served}}}[{window}]))\n"
+                f"    - sum(increase({fast}[{window}]))\n"
+                "  )"
+            )
+
+
 def allowed(slo: Slo) -> Decimal:
     """Return the share of answers that may be bad, from 0 to 1: the error budget."""
     # Decimal, because in floating point 1 - 0.995 is 0.0050000000000000044.
@@ -126,7 +151,9 @@ def _alert(slo: Slo, burn: Burn) -> dict[str, Any]:
         "alert": f"{name}{burn.name.capitalize()}Burn",
         "expr": (
             f'slo:bad_ratio:rate{burn.short}{{slo="{slo.name}"}} > {above}\n'
-            f'  and slo:bad_ratio:rate{burn.long}{{slo="{slo.name}"}} > {above}'
+            f'  and slo:bad_ratio:rate{burn.long}{{slo="{slo.name}"}} > {above}\n'
+            # on(), because a sum has no labels to match with.
+            f"  and on() {_bad_answers(slo, burn.long)} >= {ENOUGH}"
         ),
         "keep_firing_for": KEEP_FIRING_FOR,
         "labels": {

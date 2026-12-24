@@ -53,7 +53,13 @@ def test_the_fast_alert() -> None:
     assert fast == {
         "alert": "PlaceOrderSpeedFastBurn",
         "expr": 'slo:bad_ratio:rate30s{slo="place-order-speed"} > 0.144\n'
-        '  and slo:bad_ratio:rate2m{slo="place-order-speed"} > 0.144',
+        '  and slo:bad_ratio:rate2m{slo="place-order-speed"} > 0.144\n'
+        "  and on() (\n"
+        "    sum(increase(traefik_router_request_duration_seconds_count"
+        '{journey="place-order",code!~"5.."}[2m]))\n'
+        "    - sum(increase(traefik_router_request_duration_seconds_bucket"
+        '{journey="place-order",code!~"5..",le="0.5"}[2m]))\n'
+        "  ) >= 10",
         "keep_firing_for": "15s",
         "labels": {
             "severity": "page",
@@ -76,7 +82,9 @@ def test_the_slow_alert() -> None:
     assert slow == {
         "alert": "PlaceOrderSpeedSlowBurn",
         "expr": 'slo:bad_ratio:rate2m{slo="place-order-speed"} > 0.03\n'
-        '  and slo:bad_ratio:rate12m{slo="place-order-speed"} > 0.03',
+        '  and slo:bad_ratio:rate12m{slo="place-order-speed"} > 0.03\n'
+        "  and on() sum(increase(traefik_router_requests_total"
+        '{journey="place-order",code=~"5.."}[12m])) >= 10',
         "keep_firing_for": "15s",
         "labels": {
             "severity": "page",

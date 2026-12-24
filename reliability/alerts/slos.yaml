@@ -35,6 +35,7 @@ spec:
       expr: |-
         slo:bad_ratio:rate30s{slo="browse-availability"} > 0.072
           and slo:bad_ratio:rate2m{slo="browse-availability"} > 0.072
+          and on() sum(increase(traefik_router_requests_total{journey="browse",code=~"5.."}[2m])) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -50,6 +51,7 @@ spec:
       expr: |-
         slo:bad_ratio:rate2m{slo="browse-availability"} > 0.03
           and slo:bad_ratio:rate12m{slo="browse-availability"} > 0.03
+          and on() sum(increase(traefik_router_requests_total{journey="browse",code=~"5.."}[12m])) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -91,6 +93,10 @@ spec:
       expr: |-
         slo:bad_ratio:rate30s{slo="browse-latency"} > 0.144
           and slo:bad_ratio:rate2m{slo="browse-latency"} > 0.144
+          and on() (
+            sum(increase(traefik_router_request_duration_seconds_count{journey="browse",code!~"5.."}[2m]))
+            - sum(increase(traefik_router_request_duration_seconds_bucket{journey="browse",code!~"5..",le="0.25"}[2m]))
+          ) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -106,6 +112,10 @@ spec:
       expr: |-
         slo:bad_ratio:rate2m{slo="browse-latency"} > 0.06
           and slo:bad_ratio:rate12m{slo="browse-latency"} > 0.06
+          and on() (
+            sum(increase(traefik_router_request_duration_seconds_count{journey="browse",code!~"5.."}[12m]))
+            - sum(increase(traefik_router_request_duration_seconds_bucket{journey="browse",code!~"5..",le="0.25"}[12m]))
+          ) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -144,6 +154,7 @@ spec:
       expr: |-
         slo:bad_ratio:rate30s{slo="place-order-availability"} > 0.072
           and slo:bad_ratio:rate2m{slo="place-order-availability"} > 0.072
+          and on() sum(increase(traefik_router_requests_total{journey="place-order",code=~"5.."}[2m])) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -159,6 +170,7 @@ spec:
       expr: |-
         slo:bad_ratio:rate2m{slo="place-order-availability"} > 0.03
           and slo:bad_ratio:rate12m{slo="place-order-availability"} > 0.03
+          and on() sum(increase(traefik_router_requests_total{journey="place-order",code=~"5.."}[12m])) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -200,6 +212,10 @@ spec:
       expr: |-
         slo:bad_ratio:rate30s{slo="place-order-latency"} > 0.144
           and slo:bad_ratio:rate2m{slo="place-order-latency"} > 0.144
+          and on() (
+            sum(increase(traefik_router_request_duration_seconds_count{journey="place-order",code!~"5.."}[2m]))
+            - sum(increase(traefik_router_request_duration_seconds_bucket{journey="place-order",code!~"5..",le="0.5"}[2m]))
+          ) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -215,6 +231,10 @@ spec:
       expr: |-
         slo:bad_ratio:rate2m{slo="place-order-latency"} > 0.06
           and slo:bad_ratio:rate12m{slo="place-order-latency"} > 0.06
+          and on() (
+            sum(increase(traefik_router_request_duration_seconds_count{journey="place-order",code!~"5.."}[12m]))
+            - sum(increase(traefik_router_request_duration_seconds_bucket{journey="place-order",code!~"5..",le="0.5"}[12m]))
+          ) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -253,6 +273,7 @@ spec:
       expr: |-
         slo:bad_ratio:rate30s{slo="view-order-availability"} > 0.072
           and slo:bad_ratio:rate2m{slo="view-order-availability"} > 0.072
+          and on() sum(increase(traefik_router_requests_total{journey="view-order",code=~"5.."}[2m])) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -268,6 +289,7 @@ spec:
       expr: |-
         slo:bad_ratio:rate2m{slo="view-order-availability"} > 0.03
           and slo:bad_ratio:rate12m{slo="view-order-availability"} > 0.03
+          and on() sum(increase(traefik_router_requests_total{journey="view-order",code=~"5.."}[12m])) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -309,6 +331,10 @@ spec:
       expr: |-
         slo:bad_ratio:rate30s{slo="view-order-latency"} > 0.144
           and slo:bad_ratio:rate2m{slo="view-order-latency"} > 0.144
+          and on() (
+            sum(increase(traefik_router_request_duration_seconds_count{journey="view-order",code!~"5.."}[2m]))
+            - sum(increase(traefik_router_request_duration_seconds_bucket{journey="view-order",code!~"5..",le="0.25"}[2m]))
+          ) >= 10
       keep_firing_for: 15s
       labels:
         severity: page
@@ -324,6 +350,10 @@ spec:
       expr: |-
         slo:bad_ratio:rate2m{slo="view-order-latency"} > 0.06
           and slo:bad_ratio:rate12m{slo="view-order-latency"} > 0.06
+          and on() (
+            sum(increase(traefik_router_request_duration_seconds_count{journey="view-order",code!~"5.."}[12m]))
+            - sum(increase(traefik_router_request_duration_seconds_bucket{journey="view-order",code!~"5..",le="0.25"}[12m]))
+          ) >= 10
       keep_firing_for: 15s
       labels:
         severity: page

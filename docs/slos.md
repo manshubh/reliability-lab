@@ -33,6 +33,8 @@ So every SLO has two alerts, one for a budget that burns fast and one for a slow
 
 The burn rate has to be above the limit in both windows. The long one says that it matters: a few failures hardly move it. The short one says that it is still happening, so the alert ends soon after the trouble does.
 
+And the long window has to hold about ten bad answers. At night, or when nobody but you uses the lab, a single failure is a large share of all there is, and would get somebody out of bed. Under the baseline load this changes nothing: there, it takes about 17 failures in a row to fire an alert, on the journey with the fewest requests. It is about ten because Prometheus estimates the number. Of the first failures ever, five at once can be enough.
+
 **An example.** Of the orders placed, 99.5% must be accepted, so 0.5% may fail. The fast alert's limit is then 14.4 × 0.5% = 7.2% of the requests, and the slow one's is 6 × 0.5% = 3%. With 6 orders a second, as [the baseline load](running.md#the-baseline-load) sends them:
 
 | Orders that fail | Burn rate | The fast alert fires after | The slow one fires after |
@@ -48,11 +50,11 @@ The times are Prometheus's own, worked out by its test tool for a system that ne
 What the alerts can't see:
 
 - **A slow leak.** At the burn rate in the table's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and nobody is told. Production has a third alert for that, with a window of days.
-- **Hardly any traffic.** When nobody but you uses the lab, one failure is a large share of all there is, and fires an alert. Under the baseline load, it takes about 17 failures in a row, on the journey with the fewest requests.
+- **A handful of failures.** That is the price of the ten: a shop with one customer an hour never pages anybody, even if it turns away every one of them. There are too few to judge.
 - **No traffic at all.** Then there is nothing to judge, and nothing fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side of [a baseline run](running.md#what-the-users-saw-and-what-the-gateway-saw) still shows it.
 
 `make alerts` writes the rules to `reliability/alerts/slos.yaml`, in the form the cluster takes them, a `PrometheusRule`. For each SLO it has the share of bad answers in each window, from 0 to 1 (`slo:bad_ratio:rate30s`, `slo:bad_ratio:rate2m` and `slo:bad_ratio:rate12m`), and the two alerts, such as `PlaceOrderAvailabilityFastBurn`. The code is in `tools/slos`, and `make test` fails if the file isn't what the SLO files ask for. `make up` loads it, and waits until Prometheus runs it, which can take a minute.
 
-Whether they fire when they should is tested without a cluster. `make test-alerts`, a part of `make test`, uses `promtool`, which comes with Prometheus and evaluates rules just as the server does. It plays the same stories to every SLO's rules, in a few seconds: 20 times the allowed errors, half of them, an outage and its end, a system that never failed, no traffic at all, a gateway pod that is replaced by another, and, for latency, an outage in which every answer is an error. A new SLO of a known journey gets these tests by itself. What promtool read is kept in `.cache/alerts/`.
+Whether they fire when they should is tested without a cluster. `make test-alerts`, a part of `make test`, uses `promtool`, which comes with Prometheus and evaluates rules just as the server does. It plays the same stories to every SLO's rules, in a few seconds: 20 times the allowed errors, half of them, an outage and its end, a system that never failed, no traffic at all, one, nine and a dozen failures with no other request, a gateway pod that is replaced by another, and, for latency, an outage in which every answer is an error. A new SLO of a known journey gets these tests by itself. What promtool read is kept in `.cache/alerts/`.
 
 Each alert has the labels `severity` (always `page`: users feel it now), `slo`, `journey` and `burn` (`fast` or `slow`), a summary that says what is wrong, and links to a runbook and to the Journeys dashboard.
