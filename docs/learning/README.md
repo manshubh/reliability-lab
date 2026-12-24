@@ -6,6 +6,7 @@ Each topic explains a few ideas, then shows where this repo uses them and what h
 | --- | --- |
 | [Queues](queues/README.md) | How do you do slow work later, without losing it or doing it twice? |
 | [Observability](observability/README.md) | How do you find out that something is wrong, for whom, and why? |
+| [Targets and error budgets](targets/README.md) | How much may go wrong, and when is it worth waking somebody? |
 | [Kubernetes](kubernetes/README.md) | How do you lose a copy of a service without anyone noticing? |
 | [Networking](networking/README.md) | What happens between `curl` and the code, and what does an error code tell you? |
 | [Databases](databases/README.md) | How do you keep data correct, and keep going when the database fails? |
@@ -24,7 +25,6 @@ If `kubectl` isn't found, put `mise exec --` in front of it.
 
 These arrive with the parts of the lab that teach them ([roadmap](../../README.md#roadmap)):
 
-- Reliability targets and error budgets
 - Load testing
 - Failure experiments
 - Gradual rollouts

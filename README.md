@@ -85,6 +85,7 @@ Each topic explains a few ideas in plain words, shows where this repo uses them 
 | --- | --- |
 | [Queues](docs/learning/queues/README.md) | Doing slow work later without losing it, and why a job that runs twice must not charge twice |
 | [Observability](docs/learning/observability/README.md) | Finding out what is wrong and who feels it, and why a p99 is only an estimate |
+| [Targets and error budgets](docs/learning/targets/README.md) | Turning a promise into a number, spending the failures it allows, and waking somebody only when it matters |
 | [Kubernetes](docs/learning/kubernetes/README.md) | Placing, checking and stopping copies of a service so that losing one goes unnoticed |
 | [Networking](docs/learning/networking/README.md) | Following a request to the code that answers it, reading error codes, and setting time limits |
 | [Databases](docs/learning/databases/README.md) | Keeping data correct, sharing connections, and carrying on when the main copy dies |
