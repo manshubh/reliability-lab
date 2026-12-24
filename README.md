@@ -296,6 +296,12 @@ It also records how long the last `make up` took, step by step. That is a setup 
 make down && make up && make budget
 ```
 
+### When a run fails
+
+`make snapshot` saves what the lab looks like into `evidence/<run>/snapshot/`: its nodes, pods and events, the description and the logs of every pod that isn't healthy, the logs of the services and the gateway in any case, the containers, the disk and the memory of the machine, the errors of the image caches, such as a registry's rate limit, and the steps of the last `make up`, down to the one it died in. It works on a lab in any state, half-built or not there at all, and never saves a Secret.
+
+`make rehearse` does a whole run on this machine: **it deletes the running lab**, then makes a new one, checks it and measures it, up to the first failure. Whatever happened, it then takes a snapshot, deletes the lab, and says which stage failed. The image caches keep their contents.
+
 ## Contributing
 
 Run `make pr` before you push. The pull request check runs exactly the same thing.

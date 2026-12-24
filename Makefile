@@ -248,6 +248,16 @@ images: | require-tools ## Build every image of the lab's own and push it to the
 budget: | require-tools ## Watch the lab at rest for 5 minutes, then write down its setup time and what it uses (evidence/<run>/)
 	@$(PY) budget "$(CURDIR)/evidence/$(LAB_RUN_ID)" --steps "$(STEPS_FILE)"
 
+# No require-tools, as for down: it saves what it can, with what there is.
+.PHONY: snapshot
+snapshot: ## Save the lab's state, to find out later why a run failed (evidence/<run>/snapshot/)
+	@platform/snapshot.sh "$(STEPS_FILE)"
+
+# The tools are checked before anything is deleted.
+.PHONY: rehearse
+rehearse: | require-tools require-helm-diff ## Delete the running lab, then do what the smoke workflow does: up, smoke, budget, snapshot, down
+	@platform/rehearse.sh
+
 ##@ Game day
 
 baseline: ## Run baseline load and check every SLO
