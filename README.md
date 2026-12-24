@@ -8,6 +8,8 @@ Reliability Lab runs a small shop on Kubernetes, breaks it on purpose, and check
 
 **Where it is today.** The shop, its monitoring and the one-command setup work, on a laptop and in GitHub Actions. The targets come next, then the experiments ([roadmap](#roadmap)).
 
+**Here to learn?** Every part of this lab is also a lesson: [let's learn](#lets-learn).
+
 ## What a failure looks like
 
 You can already break the shop by hand. Here the payment provider refuses every charge for 90 seconds:
@@ -72,6 +74,21 @@ When something breaks, the next question is why. An agent will read the recorded
 ![Animation of a recorded prototype run: an LLM asks read-only tools one question at a time, and each result gets an evidence ID. The worker is killed during the fourth call, and a second worker repeats only that call. The agent answers that payments returned errors since 11:39:40 and cites three pieces of evidence. Code compares the answer with the fault that was really injected. A planned eval repeats this on recordings kept aside, and passes at 70% precision and 50% recall, if it also beats an if/else script.](docs/media/investigator.gif)
 
 The lab caused the incident, so it knows the real answer, and code can score the agent. The agent only explains results: it never decides whether an experiment passed. This part is planned. The run above comes from a prototype, and one run doesn't show how often it is right.
+
+## Let's learn
+
+Each topic explains a few ideas in plain words, shows where this repo uses them and what happened when we measured, and gives you something to try.
+
+| Topic | What it teaches you |
+| --- | --- |
+| [Queues](docs/learning/queues/README.md) | Doing slow work later without losing it, and why a job that runs twice must not charge twice |
+| [Observability](docs/learning/observability/README.md) | Finding out what is wrong and who feels it, and why a p99 is only an estimate |
+| [Kubernetes](docs/learning/kubernetes/README.md) | Placing, checking and stopping copies of a service so that losing one goes unnoticed |
+| [Networking](docs/learning/networking/README.md) | Following a request to the code that answers it, reading error codes, and setting time limits |
+| [Databases](docs/learning/databases/README.md) | Keeping data correct, sharing connections, and carrying on when the main copy dies |
+| [Reproducible builds](docs/learning/reproducible-builds/README.md) | Making sure that what you tested is what runs, today and next year |
+
+More topics arrive as the lab grows: [what's coming](docs/learning/README.md#coming-later).
 
 ## Roadmap
 
