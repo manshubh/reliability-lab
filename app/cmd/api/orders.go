@@ -91,8 +91,8 @@ func (o *orders) get(w http.ResponseWriter, r *http.Request) {
 //
 //   - 504 when orders didn't answer within the timeout. It may still finish
 //     the request: the same request again, with the same key, finds out.
-//   - 502 when orders couldn't be reached at all, as when no pod of it is
-//     ready.
+//   - 502 when orders couldn't be reached at all. With no pod of it left, that
+//     is the answer on an idle lab. Under load it is mostly the 504.
 func (o *orders) forward(w http.ResponseWriter, r *http.Request, method, path string, body []byte, key string) {
 	ctx, cancel := context.WithTimeout(r.Context(), o.timeout)
 	defer cancel()
