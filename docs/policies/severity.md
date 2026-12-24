@@ -22,7 +22,7 @@ A node that dies is SEV3, as long as the copies on the other nodes carry on and 
 | It is answered fast (latency) | SEV2 | SEV2 |
 | Orders are completed in time (process-order-freshness) | SEV2 | SEV2 |
 
-In a fast burn, many requests or orders go wrong at once. In a slow burn it is fewer, but it doesn't stop. Users feel both, so every one of these alerts is a page. The label doesn't tell SEV1 from SEV2, but the alert's name does: only those that end in `AvailabilityFastBurn` are SEV1.
+In a fast burn, many requests or orders go wrong at once. In a slow burn it is fewer, but it doesn't stop. What burns is the promise's [error budget](error-budget.md), the failures it allows. Users feel both, so every one of these alerts is a page. The label doesn't tell SEV1 from SEV2, but the alert's name does: only those that end in `AvailabilityFastBurn` are SEV1.
 
 **Why late orders are a page, and why only SEV2.** When payments fail, for example, the shop still accepts orders, but they wait to be charged. Nobody is refused and no order is lost, so it isn't SEV1. But it doesn't heal while the cause lasts, and every second more customers join the queue. A ticket would leave them there until the next working day.
 

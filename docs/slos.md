@@ -62,3 +62,5 @@ Each alert has the labels `severity` (always `page`: users feel it now), `slo`, 
 ## When a promise is in danger
 
 An alert tells somebody. How fast they look, and whom they get to help, depends on what users feel: [What a page and a ticket mean](policies/severity.md).
+
+How often a promise may be broken is its error budget. [The error budget policy](policies/error-budget.md) says what happens as it is used up.
