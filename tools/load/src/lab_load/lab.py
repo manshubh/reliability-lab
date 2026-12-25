@@ -10,7 +10,7 @@ _PROMETHEUS_PORT = "30090/tcp"
 
 
 class LoadError(Exception):
-    """There is no result. The message says why, and what to do about it."""
+    """The command fails. The message says why, and what to do about it if that is known."""
 
 
 def gateway() -> str:

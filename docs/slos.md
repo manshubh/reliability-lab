@@ -57,11 +57,11 @@ The times are Prometheus's own, worked out by its test tool for a system that ne
 
 What the alerts can't see:
 
-- **A slow leak.** At the burn rate in the table's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and nobody is told. Production has a third alert for that, with a window of days.
+- **A slow leak.** At the burn rate in the table's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and no alert says so. Production has a third one for that, with a window of days. In the lab, [a baseline run](running.md#did-the-lab-keep-its-promises) does: at its end, a burn rate of 0.1 is already too much.
 - **A late order, before it is judged.** That takes 40 seconds, whatever happened to it. With no worker left, after a quarter of an hour of the baseline load, the fast alert fired after 62 seconds and the slow one after 92. After only a minute of traffic, the slow one came first, after 53: its 12 minutes were nearly empty.
 - **An order that is gone.** The late orders are counted among those in the database. A failover [can lose the last ones](database.md), and an order that was lost is neither due nor late.
 - **A handful of failures.** That is the price of the ten: a shop with one customer an hour never pages anybody, even if it turns away every one of them. There are too few to judge.
-- **No traffic at all.** Then there is nothing to judge, and nothing fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side of [a baseline run](running.md#what-the-users-saw-and-what-the-gateway-saw) still shows it.
+- **No traffic at all.** Then there is nothing to judge, and nothing fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side of [a baseline run](running.md#what-the-users-saw-and-what-the-gateway-saw) still shows it, and counts in its verdict.
 
 `make alerts` writes the rules to `reliability/alerts/slos.yaml`, in the form the cluster takes them, a `PrometheusRule`. For each SLO it has the share of bad answers in each window, from 0 to 1 (`slo:bad_ratio:rate30s`, `slo:bad_ratio:rate2m` and `slo:bad_ratio:rate12m`), and the two alerts, such as `PlaceOrderAvailabilityFastBurn`. The code is in `tools/slos`, and `make test` fails if the file isn't what the SLO files ask for. `make up` loads it, and waits until Prometheus runs it, which can take a minute.
 

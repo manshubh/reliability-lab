@@ -4,6 +4,7 @@ import http.client
 import json
 import time
 import urllib.parse
+from collections.abc import Callable
 from typing import Any
 
 from lab_load.lab import LoadError
@@ -14,6 +15,10 @@ CLOCKS_APART_SECONDS = 1
 
 # A sample is a time, in seconds, and the counter's value then.
 type Samples = list[tuple[float, float]]
+
+# How long to wait for a reading that is due.
+PATIENCE_SECONDS = 30
+_DAY_SECONDS = 86_400
 
 
 class Prometheus:
@@ -35,15 +40,14 @@ class Prometheus:
         """The value of each series that a query returns now."""
         return [float(series["value"][1]) for series in self._ask(query)]
 
-    def samples(self, selector: str, seconds: int) -> list[Samples]:
-        """Everything stored in the last `seconds` for each series that selector matches."""
-        return [
-            [(at, float(value)) for at, value in series["values"]]
-            for series in self._ask(f"{selector}[{seconds}s]")
-        ]
+    def samples(self, selector: str, since: float) -> list[Samples]:
+        """Everything stored after `since` for each series that selector matches."""
+        # A day of samples, up to a day from then: no run is that long.
+        answer = self._ask(f"{selector}[1d]", time=f"{since + _DAY_SECONDS:.3f}")
+        return [[(at, float(value)) for at, value in series["values"]] for series in answer]
 
-    def _ask(self, query: str) -> Any:
-        path = "/api/v1/query?" + urllib.parse.urlencode({"query": query})
+    def _ask(self, query: str, **settings: str) -> Any:
+        path = "/api/v1/query?" + urllib.parse.urlencode({"query": query, **settings})
         # Not urllib.request, which would ask a proxy if one is set up.
         connection = http.client.HTTPConnection(self.address, timeout=10)
         try:
@@ -63,3 +67,18 @@ class Prometheus:
                 f"{body.decode(errors='replace')[:200]}"
             )
         return json.loads(body)["data"]["result"]
+
+
+def wait_until(read: Callable[[], bool], problem: str, due_in: float = 0) -> None:
+    """Ask every second whether Prometheus has read what is needed, up to 30 s after it is due."""
+    deadline = time.monotonic() + due_in + PATIENCE_SECONDS
+    while True:
+        try:
+            if read():
+                return
+            trouble = problem
+        except LoadError as error:
+            trouble = str(error)
+        if time.monotonic() > deadline:
+            raise LoadError(trouble)
+        time.sleep(1)

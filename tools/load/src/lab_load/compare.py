@@ -22,6 +22,12 @@ Prometheus last read it. It does so every 5 seconds.
 - Requests waited on their way, or this machine was too busy to time them well, if fewer were \
 in time for the users."""
 
+# For the end of the verdict, which would read as if all had been well.
+SLOWER = """\
+**It was slower for the users than for the gateway: {}.** Latency is judged by the gateway's \
+count alone, so that isn't in the verdict. See the bold gaps "in time" above, and what they can \
+mean."""
+
 
 def page(
     journeys: Sequence[Journey], gateway: Mapping[str, Seen], limits_ms: Mapping[str, int]
@@ -46,6 +52,12 @@ def page(
     )
 
 
+def slower_for_users(journeys: Sequence[Journey], gateway: Mapping[str, Seen]) -> list[str]:
+    """The journeys in which clearly fewer answers were in time for the users."""
+    gaps = {j.name: _points(j.seen, gateway[j.name]) for j in journeys}
+    return [name for name, points in gaps.items() if points and points <= -POINTS_OF_NOTE]
+
+
 def _row(journey: str, what: str, users: int, gateway: int) -> str:
     gap = users - gateway
     return f"| {journey} | {what} | {users:,} | {gateway:,} | {f'**{gap:+,}**' if gap else 0} |"
@@ -53,13 +65,20 @@ def _row(journey: str, what: str, users: int, gateway: int) -> str:
 
 def _row_of_shares(journey: str, limit_ms: int, users: Seen, gateway: Seen) -> str:
     gap = ""
-    if users.served and gateway.served:
-        points = round(_percent(users) - _percent(gateway), 2)
+    points = _points(users, gateway)
+    if points is not None:
         gap = f"{points:+.2f}" if points else "0"
         if abs(points) >= POINTS_OF_NOTE:
             gap = f"**{gap}**"
     shares = " | ".join(f"{_percent(s):.2f}%" if s.served else "-" for s in (users, gateway))
     return f"| {journey} | in time ({limit_ms} ms) | {shares} | {gap} |"
+
+
+def _points(users: Seen, gateway: Seen) -> float | None:
+    """The gap between the two shares in time, or None when one side served nobody."""
+    if not users.served or not gateway.served:
+        return None
+    return round(_percent(users) - _percent(gateway), 2)
 
 
 def _percent(side: Seen) -> float:

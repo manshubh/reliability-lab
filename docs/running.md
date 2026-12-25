@@ -69,20 +69,22 @@ make baseline MINUTES=1    # to try it out
 - **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
 - **Watched while it runs.** Every 5 seconds, k6 sends what it has measured to Prometheus (see [Metrics](observability.md#metrics)). If Prometheus is away, k6 goes on sending traffic all the same.
 
-At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw). Both are kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
+At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
 
-**Failed requests are a result, and the command succeeds.** It fails when the measurement did, and such a run says nothing about the lab:
+**When the command fails, its error says why:** `the lab broke its promises`, `there is nothing to judge`, `nobody can say`, or `the measurement failed, not the lab`. The first three are [the verdict's](#did-the-lab-keep-its-promises). A failed request doesn't have to break a promise: that is what an error budget is for.
+
+The measurement failed, and the run says nothing about the lab, if:
 
 - A request was due but never sent, because every virtual user was still waiting for an answer.
 - A journey sent less than 95% of its planned requests.
 - It took over 30 s longer than planned, as when the machine falls asleep in the middle: k6 goes on afterwards and sends every request, but there was a gap. On macOS, the tool keeps the machine awake for as long as it runs (with `caffeinate`). On battery, that doesn't always hold, and a closed lid still sends it to sleep.
 - k6 didn't get to the end: it was stopped (Ctrl-C), it died, or one of the 20 orders to view wasn't accepted.
 
-It also fails when nobody can say what the gateway saw: Prometheus doesn't answer, couldn't read one of the gateway's pods just before or just after the run, or lost its data, because its own pod was replaced. The first table is kept, as it is right all the same. Whether Prometheus answers is checked before the run too, not only after half an hour.
+It also failed if nobody can say what the gateway saw: Prometheus doesn't answer, couldn't read one of the gateway's pods just before or just after the run, or lost its data, because its own pod was replaced. The first table is kept, as it is right all the same. Whether Prometheus answers is checked before the run too, not only after half an hour. In all these cases, there is no verdict on the lab.
 
 ### What the users saw, and what the gateway saw
 
-The gateway counts what it answers. Ask it about the seconds in which it was dead, and it has nothing to say, which isn't the same as "nothing went wrong". k6 still knows: it plays the users, from outside. So the run ends with both accounts, side by side. This is a run of one minute, in which the gateway had no pod for 20 seconds (only `browse` is shown):
+The gateway counts what it answers. Ask it about the seconds in which it was dead, and it has nothing to say, which isn't the same as "nothing went wrong". k6 still knows: it plays the users, from outside. So the page has both accounts, side by side. This is a run of one minute, in which the gateway had no pod for 20 seconds (only `browse` is shown):
 
 | Journey | | Users | Gateway | Gap |
 | --- | --- | ---: | ---: | ---: |
@@ -93,11 +95,32 @@ The gateway counts what it answers. Ask it about the seconds in which it was dea
 
 Of the 461 requests without an answer, 320 never reached the gateway. The other 141 did, once it was back, but their users had given up by then. The gateway writes that down with the code 499. Another 41 requests were answered by the old pods in their last seconds, after Prometheus had read them for the last time. So 361 are missing from the gateway's count: 320 and 41. And of the requests that were answered, four in ten had waited for the gateway to come back, which it never knew.
 
-- **5xx answers** and **no answer** are what the users got instead of being served. "Failed" in the first table has the 4xx too: this traffic asks for nothing that should be refused. The availability [SLO](slos.md) has only the 5xx, so a 499 passes for good there.
+- **5xx answers** and **no answer** are what the users got instead of being served. "Failed" in the first table has the 4xx too: this traffic asks for nothing that should be refused. The availability [SLO](slos.md) has only the 5xx, so a 499 passes for good there, and in the alerts. In [the verdict](#did-the-lab-keep-its-promises), it doesn't.
 - **In time** is the latency SLO: of the requests served, the share answered within its threshold. The users' share can be a little lower on a good day, because they are further away: on average, k6 waited 0.5 to 3 ms longer than the gateway measured. From one percentage point on, it is marked as a gap. In a run of one minute, that is only two of `view-order`'s 120 requests.
 - **The counts are exact.** Prometheus's `increase()` estimates, and says 20.8 for 20 requests. So the tool reads the samples as they are stored, and adds up what each of the gateway's pods counted from just before the start to just after the end. The 20 orders to view go through the gateway as well. To keep them out of the count, k6 pauses for 15 seconds between them and the start.
 
-On a good day, both sides agree to the last request. **A gap is a result too, and the command succeeds.** The page lists what a gap can mean, but the numbers can't tell which it was. One cause is easy to miss: Prometheus reads each pod of the gateway every 5 seconds, so a pod that dies takes its last counts with it. In two trials of one minute, killing one of the two pods took 22 and 48 of the 2,400 requests out of the count, though every user had an answer.
+On a good day, both sides agree to the last request. **A gap is a result, and doesn't fail the command by itself.** The page lists what a gap can mean, but the numbers can't tell which it was. One cause is easy to miss: Prometheus reads each pod of the gateway every 5 seconds, so a pod that dies takes its last counts with it. In two trials of one minute, killing one of the two pods took 22 and 48 of the 2,400 requests out of the count, though every user had an answer.
+
+### Did the lab keep its promises?
+
+"No alert fired" is weak evidence. If 2% of all orders fail, the error budget burns four times too fast, and [no alert ever fires](slos.md#from-a-promise-to-an-alert). An alert is a smoke detector. This is the inspection: for each [SLO](slos.md), the last table counts the bad answers of the run and gives the burn rate, the share of bad ones divided by the share that the promise allows.
+
+**A healthy lab stays under a burn rate of 0.1.** At 1, a budget lasts just as long as it is meant to. But if a normal day used up half of it, any small fault would use up the rest. In one run of 30 minutes on a laptop, all seven stood at 0.000: none of the 72,000 requests failed, the slowest took 116 ms, and no order was late.
+
+| It says | When | The command |
+| --- | --- | --- |
+| kept | The burn rate is under 0.1. | succeeds |
+| **BROKEN** | It is 0.1 or more. | fails |
+| too short to say | There were so few requests that a single unlucky one would break the promise, and none at all proves nothing. Ten bad ones are no bad luck: then it is broken, however short the run. | succeeds |
+| **NO DATA** | There was nothing to judge: no request, no order, or, for latency, nothing but errors. | fails |
+| **missing** | It couldn't be counted, as when the database is gone at the end of the run. The reason is below the table. The other promises are judged all the same. | fails |
+
+With a target of 99.5%, one bad request in 2,000 makes a burn rate of 0.1. With 99%, it is one in 1,000. So how long a run has to be depends on how busy the journey is. `MINUTES=2` is enough to judge how fast `browse` is, and from `MINUTES=18` on, there is a verdict on every SLO. The table says it for each.
+
+- **The first minute isn't judged.** Nothing is warm yet then: the first order of one trial took 407 ms. The tables above the verdict have the whole run. `MINUTES=1` has no verdict. If you break something on purpose, do it after the first minute.
+- **Orders are judged later.** Whether an order was completed in time is known 40 seconds after it was placed. So the command waits for up to 50 seconds before it prints this table.
+- **Both sides count for availability, and the worse one decides.** A gateway that is gone counts no failures. So the users' count has a say too, and more is bad in it than in the alerts: every request without an answer. The gateway writes some of those down as "the user left" (its code 499), and the SLO takes that for good, since people do close their tabs. In this run, nobody does: k6 leaves only after 20 seconds of waiting.
+- **Only the gateway counts for latency.** k6 shares your machine with everything else on it, and a busy moment there would look like a slow lab. The price: the gateway's clock starts when a request reaches it. In the run above, four in ten answers were late for the users, and none for the gateway. So where the gap "in time" is bold, the page says below the verdict that it isn't in there.
 
 ## What the lab costs to run
 

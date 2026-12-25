@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from lab_load.compare import AGREED, DIFFERENT, page
+from lab_load.compare import AGREED, DIFFERENT, page, slower_for_users
 from lab_load.results import Journey, Seen
 
 USERS = Seen(requests=1920, errors=0, unanswered=0, in_time=1919)
@@ -80,6 +80,19 @@ def test_a_share_counts_as_a_gap_from_one_point_on(in_time: int, gap: str, verdi
 
 def test_a_share_that_is_better_for_the_users_is_a_gap_too() -> None:
     assert "| **+49.94** |" in compared(USERS, replace(USERS, in_time=960))
+
+
+def test_the_journeys_that_were_slower_for_the_users() -> None:
+    fast = Seen(10_000, 0, 0, 10_000)
+    in_time = {"browse": 9_900, "place-order": 9_901, "view-order": 5_000}
+    journeys = [replace(BROWSE, name=n, seen=replace(fast, in_time=i)) for n, i in in_time.items()]
+    assert slower_for_users(journeys, dict.fromkeys(in_time, fast)) == ["browse", "view-order"]
+    # Faster for the users is a gap as well, but no news about how long they waited.
+    late = replace(fast, in_time=0)
+    assert slower_for_users([replace(BROWSE, seen=fast)], {"browse": late}) == []
+    # Nobody was served, so nobody can say.
+    nobody = Seen(10_000, 0, 10_000, 0)
+    assert slower_for_users([replace(BROWSE, seen=nobody)], {"browse": fast}) == []
 
 
 def test_no_share_in_time_when_nothing_was_served() -> None:

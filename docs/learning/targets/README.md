@@ -46,7 +46,7 @@ At night, one failed request out of one is 100%.
 
 Whoever counts the failures can fail too. Then the count stands still, and that looks just like a good day.
 
-**In this lab:** the gateway counts. When it was away for 20 seconds, 472 of 2,400 requests got no answer. The gateway reported no error, and no alert fired. So [the load generator keeps its own count](../../running.md#what-the-users-saw-and-what-the-gateway-saw), from outside, and each run ends by comparing the two.
+**In this lab:** the gateway counts. When it was away for 20 seconds, 472 of 2,400 requests got no answer. The gateway reported no error, and no alert fired. So [the load generator keeps its own count](../../running.md#what-the-users-saw-and-what-the-gateway-saw), from outside. Each run compares the two, and the worse one decides whether the lab kept its promises.
 
 ## Try it
 
@@ -73,6 +73,8 @@ The [Journeys dashboard](http://localhost:3000/d/lab-journeys) shows which alert
 ```sh
 kubectl --context kind-lab -n app scale deployment/api --replicas=2
 ```
+
+The first terminal ends with an error: `the lab broke its promises`. It is right, [the run was judged](../../running.md#did-the-lab-keep-its-promises).
 
 ## Check yourself
 

@@ -7,6 +7,7 @@ import time
 import urllib.parse
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 
 import pytest
 
@@ -17,12 +18,12 @@ from lab_load.prometheus import Prometheus
 class Api(BaseHTTPRequestHandler):
     status = 200
     result: object = []
-    asked = ""
+    asked: ClassVar[dict[str, list[str]]] = {}
 
     def do_GET(self) -> None:
         url = urllib.parse.urlsplit(self.path)
+        type(self).asked = urllib.parse.parse_qs(url.query)
         assert url.path == "/api/v1/query"
-        [type(self).asked] = urllib.parse.parse_qs(url.query)["query"]
         self.send_response(self.status)
         self.end_headers()
         self.wfile.write(json.dumps({"data": {"result": self.result}}).encode())
@@ -56,10 +57,12 @@ def test_a_clock_that_shows_another_time(
 def test_a_query_reaches_it_unchanged(
     prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(Api, "result", [{"metric": {}, "values": [[1.5, "2"], [6.5, "3"]]}])
+    stored = [{"metric": {"pod": "a"}, "values": [[1.5, "2"], [6.5, "3"]]}]
+    monkeypatch.setattr(Api, "result", stored)
     selector = 'requests_total{journey="browse",code=~"5.."}'
-    assert prometheus.samples(selector, 90) == [[(1.5, 2.0), (6.5, 3.0)]]
-    assert Api.asked == f"{selector}[90s]"
+    # A day up to then: 1798207194 is a day after 1798120794.
+    assert prometheus.samples(selector, since=1798120793.99) == [[(1.5, 2.0), (6.5, 3.0)]]
+    assert Api.asked == {"query": [f"{selector}[1d]"], "time": ["1798207193.990"]}
 
 
 def test_the_latest_values(prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch) -> None:

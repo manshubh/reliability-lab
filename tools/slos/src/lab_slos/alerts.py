@@ -18,6 +18,7 @@ from typing import Any
 
 import yaml
 
+from lab_slos.counters import counters
 from lab_slos.files import Availability, Freshness, Latency, Slo
 
 
@@ -101,49 +102,27 @@ def bad_ratio(slo: Slo, window: str) -> str:
 
     With no traffic, or no order due, the share is 0/0, which is above no limit.
     """
+    which = counters(slo)
+    every, part = (f"sum(rate({selector}[{window}]))" for selector in (which.all, which.part))
     match slo.indicator:
         case Availability():
-            requests = f'traefik_router_requests_total{{journey="{slo.journey}"'
             # A status code that never occurred has no series. Without the 0, a
             # system that never failed would have no share, rather than 0%.
-            return (
-                f'(sum(rate({requests},code=~"5.."}}[{window}])) or vector(0))\n'
-                f"  / sum(rate({requests}}}[{window}]))"
-            )
+            return f"({part} or vector(0))\n  / {every}"
         case Latency():
-            answers = "traefik_router_request_duration_seconds"
-            served = f'journey="{slo.journey}",code!~"5.."'
-            return (
-                "1 -\n"
-                f'  sum(rate({answers}_bucket{{{served},le="{slo.indicator.bucket}"}}[{window}]))\n'
-                f"  / sum(rate({answers}_count{{{served}}}[{window}]))"
-            )
+            return f"1 -\n  {part}\n  / {every}"
         case Freshness():
             # Both counts come from one query, and are there from the start, at 0.
-            return (
-                f"sum(rate(cnpg_orders_late_total[{window}]))\n"
-                f"  / sum(rate(cnpg_orders_due_total[{window}]))"
-            )
+            return f"{part}\n  / {every}"
 
 
 def _bad_answers(slo: Slo, window: str) -> str:
     """Return the PromQL for the number of bad answers."""
-    match slo.indicator:
-        case Availability():
-            failed = f'traefik_router_requests_total{{journey="{slo.journey}",code=~"5.."}}'
-            return f"sum(increase({failed}[{window}]))"
-        case Latency():
-            answers = "traefik_router_request_duration_seconds"
-            served = f'journey="{slo.journey}",code!~"5.."'
-            fast = f'{answers}_bucket{{{served},le="{slo.indicator.bucket}"}}'
-            return (
-                "(\n"
-                f"    sum(increase({answers}_count{{{served}}}[{window}]))\n"
-                f"    - sum(increase({fast}[{window}]))\n"
-                "  )"
-            )
-        case Freshness():
-            return f"sum(increase(cnpg_orders_late_total[{window}]))"
+    which = counters(slo)
+    every, part = (f"sum(increase({selector}[{window}]))" for selector in (which.all, which.part))
+    if which.part_is == "bad":
+        return part
+    return f"(\n    {every}\n    - {part}\n  )"
 
 
 def allowed(slo: Slo) -> Decimal:

@@ -2,7 +2,7 @@
 # Not "load", like the folder (see ../dashboards/pyproject.toml).
 name = "lab-load"
 version = "0.1.0"
-description = "Sends the baseline traffic to the running lab with k6, and compares what the users saw with what the gateway counted."
+description = "Sends the baseline traffic to the running lab with k6, and judges the lab by its SLOs."
 requires-python = ">=3.14,<3.15"
 dependencies = ["lab-slos"]
 

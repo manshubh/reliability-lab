@@ -6,16 +6,18 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lab_load import compare, gateway, k6, lab, results
+from lab_load import compare, counts, gateway, k6, lab, results, verdict
 from lab_load.prometheus import Prometheus
-from lab_slos.files import Latency, SloError, load
+from lab_load.results import Run
+from lab_load.verdict import Missing, Verdict
+from lab_slos.files import Freshness, Latency, Slo, SloError, load
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="load",
-        description="Send a k6 script's traffic to the lab, and compare what the users saw "
-        "with what the gateway counted.",
+        description="Send a k6 script's traffic to the lab, compare what the users saw with what "
+        "the gateway counted, and judge the lab by its SLOs.",
     )
     parser.add_argument("script", metavar="SCRIPT", type=Path, help="the k6 script")
     parser.add_argument("directory", metavar="DIR", type=Path, help="where the run's files go")
@@ -31,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("error: stopped before the end, so there is no result", file=sys.stderr)
+        print("error: stopped before the end", file=sys.stderr)
         return 130
     return 0
 
@@ -49,20 +51,21 @@ def whole_minutes(value: str) -> int:
     return int(value)
 
 
-def latency_limits(slos: Path) -> dict[str, int]:
-    """How soon each journey must be answered, in milliseconds."""
+def read_slos(directory: Path) -> list[Slo]:
     try:
-        return {
-            slo.journey: slo.indicator.threshold_ms
-            for slo in load(slos)
-            if isinstance(slo.indicator, Latency)
-        }
+        return load(directory)
     except SloError as error:
         raise lab.LoadError(str(error)) from None
 
 
-def measure(script: Path, directory: Path, minutes: int, slos: Path) -> None:
-    limits_ms = latency_limits(slos)
+def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> None:
+    slos = read_slos(slo_files)
+    # How soon each journey must be answered, in milliseconds.
+    limits_ms = {
+        slo.journey: slo.indicator.threshold_ms
+        for slo in slos
+        if isinstance(slo.indicator, Latency)
+    }
     address = lab.gateway()
     # Now, and not after half an hour, when the run would have been for nothing.
     prometheus = Prometheus(lab.prometheus())
@@ -89,9 +92,46 @@ def measure(script: Path, directory: Path, minutes: int, slos: Path) -> None:
         comparison = f"**Missing: nobody knows what the gateway saw.** {error}"
         failures.append("the gateway's side is missing")
     _tell(page, f"What the users saw, and what the gateway saw:\n\n{comparison}")
+
+    verdicts: list[Verdict | Missing] = []
+    if failures:
+        judged = f"No verdict on the lab: {', and '.join(failures)}."
+    elif minutes == 1:
+        judged = "No verdict on the lab: the first minute isn't judged, and there was no other."
+    else:
+        verdicts = [judge(prometheus, slo, run) for slo in slos]
+        judged = verdict.page(verdicts, _a_minute(run, minutes), minutes)
+        if slower := compare.slower_for_users(run.journeys, counted):
+            judged += "\n\n" + compare.SLOWER.format(", ".join(slower))
+    _tell(page, f"Did the lab keep its promises?\n\n{judged}")
+
     print(f"\nWritten to {directory.resolve()}", flush=True)
     if failures:
         raise lab.LoadError(f"the measurement failed, not the lab: {', and '.join(failures)}")
+    if why := verdict.failure(verdicts):
+        raise lab.LoadError(why)
+
+
+def judge(prometheus: Prometheus, slo: Slo, run: Run) -> Verdict | Missing:
+    """Whatever can't be read for one SLO, the others still get their verdict."""
+    try:
+        if isinstance(slo.indicator, Freshness):
+            after = slo.indicator.judged_after_seconds
+            print(
+                f"\nWaiting for the last orders: each is judged {after} s after it was placed.",
+                flush=True,
+            )
+            counts.wait_for_the_last_orders(prometheus, slo.indicator, run)
+        return verdict.worst(slo, counts.counts(prometheus, slo, run))
+    except lab.LoadError as error:
+        return Missing(slo, str(error))
+
+
+def _a_minute(run: Run, minutes: int) -> dict[str, int]:
+    """How many requests each journey sends in a minute, as planned."""
+    planned = {journey.name: journey.planned // minutes for journey in run.journeys}
+    # Nobody asks for this one: each order that is placed makes one to process.
+    return {**planned, "process-order": planned["place-order"]}
 
 
 def _tell(page: Path, text: str) -> None:

@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 
-from lab_load import gateway
+from lab_load import prometheus
 from lab_load.gateway import growth, seen
 from lab_load.lab import LoadError
 from lab_load.prometheus import Prometheus, Samples
@@ -60,19 +60,19 @@ def test_a_pod_that_went_before_the_run_adds_nothing() -> None:
 class Recorded(Prometheus):
     """Has these series, and answers the two kinds of query that it is asked, as Prometheus does."""
 
-    def __init__(self, series: dict[str, Samples]) -> None:
+    def __init__(self, stored: dict[str, Samples]) -> None:
         super().__init__("127.0.0.1:9090")
-        self.series = series
+        self.stored = stored
 
-    def samples(self, selector: str, seconds: int) -> list[Samples]:
-        return [samples for name, samples in self.series.items() if _matches(selector, name)]
+    def samples(self, selector: str, since: float) -> list[Samples]:
+        return [samples for name, samples in self.stored.items() if _matches(selector, name)]
 
     def latest(self, query: str) -> list[float]:
         """`a * b`, where each is a selector, or timestamp() of one."""
         found: dict[str, float] = {}
         for factor in query.split(" * "):
             selector = factor.removeprefix("timestamp(").removesuffix(")")
-            for name, samples in self.series.items():
+            for name, samples in self.stored.items():
                 if _matches(selector, name):
                     at, value = samples[-1]
                     found[name] = found.get(name, 1) * (at if selector != factor else value)
@@ -120,7 +120,7 @@ SERIES: dict[str, Samples] = {
 
 @pytest.fixture
 def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gateway, "_PATIENCE_SECONDS", 0)
+    monkeypatch.setattr(prometheus, "PATIENCE_SECONDS", 0)
 
 
 def test_each_journey_is_counted() -> None:
@@ -159,9 +159,9 @@ def test_every_pod_must_be_read_after_the_end(what: str, last: tuple[float, floa
 
 
 def test_it_waits_for_that_reading(monkeypatch: pytest.MonkeyPatch) -> None:
-    prometheus = Recorded({**SERIES, UP_B: [(1058.0, 1.0)]})
-    monkeypatch.setattr(time, "sleep", lambda _: prometheus.series.update({UP_B: SERIES[UP_B]}))
-    assert seen(prometheus, {"browse": 250}, RUN)["browse"].requests == 113
+    late = Recorded({**SERIES, UP_B: [(1058.0, 1.0)]})
+    monkeypatch.setattr(time, "sleep", lambda _: late.stored.update({UP_B: SERIES[UP_B]}))
+    assert seen(late, {"browse": 250}, RUN)["browse"].requests == 113
 
 
 def test_a_gateway_with_no_pod_left_has_no_more_to_say() -> None:
@@ -172,19 +172,19 @@ def test_a_gateway_with_no_pod_left_has_no_more_to_say() -> None:
 def test_the_reading_from_before_must_be_surely_before() -> None:
     # Read half a second before the start, it may have some of the run in it.
     name = f'{REQUESTS}{{journey="browse",code="200",pod="a"}}'
-    prometheus = Recorded({UP_A: SERIES[UP_A], name: [(999.5, 1000), (1062, 1090)]})
+    too_late = Recorded({UP_A: SERIES[UP_A], name: [(999.5, 1000), (1062, 1090)]})
     with pytest.raises(LoadError, match="just before the run"):
-        seen(prometheus, {"browse": 250}, RUN)
+        seen(too_late, {"browse": 250}, RUN)
 
 
-def test_it_looks_back_to_the_pause_and_no_further(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_it_looks_back_to_the_pause_and_no_further() -> None:
     asked = set()
 
     class Watched(Recorded):
-        def samples(self, selector: str, seconds: int) -> list[Samples]:
-            asked.add(seconds)
-            return super().samples(selector, seconds)
+        def samples(self, selector: str, since: float) -> list[Samples]:
+            asked.add(since)
+            return super().samples(selector, since)
 
-    monkeypatch.setattr(time, "time", lambda: 1065.0)
     seen(Watched(SERIES), {"browse": 250}, RUN)
-    assert asked == {80}
+    # The last order to view was placed at 985, by a clock that may be a second behind.
+    assert asked == {986}
