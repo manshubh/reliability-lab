@@ -54,25 +54,33 @@ def memory(total: float, available: float) -> dict[str, Any]:
     }
 
 
-def cpu(modes: Mapping[str, float], count: int, busiest: float) -> dict[str, Any]:
-    """The CPU's use, from the cores spent in each mode on average.
+def busy(modes: Mapping[str, float]) -> float:
+    """The cores at work, from the cores spent in each mode on average.
 
-    Busy is the sum of the working modes, never 1 - idle: in OrbStack's VM the
+    That is the sum of the working modes, never 1 - idle: in OrbStack's VM the
     idle counter runs slow, and the lab at rest would look several times
-    busier than it is. Stolen time isn't the lab's doing, but the lab can't
-    have it either, so it isn't free.
+    busier than it is.
     """
     missing = {"user", "system", *_NOT_BUSY} - modes.keys()
     if missing:
         raise LabError(f"node-exporter reports no CPU time for mode {', '.join(sorted(missing))}")
-    busy = sum(cores for mode, cores in modes.items() if mode not in _NOT_BUSY)
+    return sum(cores for mode, cores in modes.items() if mode not in _NOT_BUSY)
+
+
+def cpu(modes: Mapping[str, float], count: int, busiest: float) -> dict[str, Any]:
+    """The CPU's use.
+
+    Stolen time isn't the lab's doing, but the lab can't have it either, so it
+    isn't free.
+    """
+    working = busy(modes)
     return {
         "count": count,
-        "busy_cores": round(busy, 3),
+        "busy_cores": round(working, 3),
         "steal_cores": round(modes["steal"], 3),
         "iowait_cores": round(modes["iowait"], 3),
         "busiest_minute_cores": round(busiest, 3),
-        "free_share": round(1 - (busy + modes["steal"]) / count, 4),
+        "free_share": round(1 - (working + modes["steal"]) / count, 4),
     }
 
 

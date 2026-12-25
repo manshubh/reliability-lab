@@ -8,7 +8,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lab_load import compare, counts, gateway, k6, lab, recording, results, verdict
+from lab_load import compare, counts, gateway, k6, lab, ran_on, recording, results, verdict
 from lab_load.prometheus import Prometheus
 from lab_load.results import Run
 from lab_load.verdict import Missing, Verdict
@@ -90,7 +90,9 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
     # If this run fails, an earlier one's files must not pass for its result.
     page.unlink(missing_ok=True)
     (directory / RECORDING).unlink(missing_ok=True)
-    print(f"Sending {script.stem} traffic to {address} for {minutes} min", flush=True)
+    # Before the traffic, so that a run that dies half-way has it too.
+    _tell(page, ran_on.sentence(ran_on.write(directory / ran_on.FILE, minutes)))
+    print(f"\nSending {script.stem} traffic to {address} for {minutes} min", flush=True)
     run = results.read(k6.run(script, address, prometheus.address, limits_ms, minutes, directory))
     # Each part is told as soon as it is known: whatever happens to the gateway's
     # side, the users' side is kept.
@@ -108,6 +110,12 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
         comparison = f"**Missing: nobody knows what the gateway saw.** {error}"
         failures.append("the gateway's side is missing")
     _tell(page, f"What the users saw, and what the gateway saw:\n\n{comparison}")
+    # Above the verdict: a slow lab may have been a slow machine.
+    try:
+        used = ran_on.used(ran_on.use(prometheus, run))
+    except lab.LoadError as error:
+        used = f"Nobody knows how busy the machine was: {error}"
+    _tell(page, used)
 
     verdicts: list[Verdict | Missing] = []
     if failures:

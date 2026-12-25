@@ -40,6 +40,10 @@ class Prometheus:
         """The value of each series that a query returns now."""
         return [float(series["value"][1]) for series in self._ask(query)]
 
+    def at(self, query: str, time: float) -> Any:
+        """What a query returned at that time: each series's labels, and its value as text."""
+        return self._ask(query, time=f"{time:.3f}")
+
     def samples(self, selector: str, since: float) -> list[Samples]:
         """Everything stored after `since` for each series that selector matches."""
         return [

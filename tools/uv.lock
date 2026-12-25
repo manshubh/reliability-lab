@@ -141,11 +141,15 @@ name = "lab-load"
 version = "0.1.0"
 source = { editable = "load" }
 dependencies = [
+    { name = "lab-budget" },
     { name = "lab-slos" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "lab-slos", editable = "slos" }]
+requires-dist = [
+    { name = "lab-budget", editable = "budget" },
+    { name = "lab-slos", editable = "slos" },
+]
 
 [[package]]
 name = "lab-slos"

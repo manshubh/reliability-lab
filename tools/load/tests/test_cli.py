@@ -10,10 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from lab_load import counts, gateway, k6, lab, recording
+from lab_budget import machine
+from lab_load import counts, gateway, k6, lab, ran_on, recording
 from lab_load.cli import main
 from lab_load.compare import AGREED
 from lab_load.prometheus import Prometheus
+from lab_load.ran_on import Use
 from lab_load.results import Run, Seen
 from lab_load.verdict import Count
 from lab_slos.files import Freshness, Slo
@@ -78,8 +80,14 @@ def save(prometheus: Prometheus, file: Path, since: float) -> str:
     return "4,812 series"
 
 
+ON = {"cpu_model": "AMD EPYC 9V45", "cloud": "Azure", "cpus": 4, "memory_bytes": 16766038016}
+
+
 @pytest.fixture
 def running_lab(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(machine, "run", lambda: {"commit": "c787ef0b937d777cd00c", "dirty": False})
+    monkeypatch.setattr(machine, "machine", lambda: ON)
+    monkeypatch.setattr(ran_on, "use", lambda *_: Use(4, 1.83, 0.42, 9.4 * 2**30))
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
     monkeypatch.setattr(lab, "prometheus", lambda: "127.0.0.1:9090")
     monkeypatch.setattr(Prometheus, "check", lambda _: None)
@@ -99,6 +107,9 @@ def recorded_run(monkeypatch: pytest.MonkeyPatch, dropped: int = 0) -> None:
     def run(*arguments: object) -> Path:
         directory = arguments[-1]
         assert isinstance(directory, Path)
+        # Before the traffic starts, it is known what it runs on.
+        assert json.loads((directory / "run.json").read_text())["machine"] == ON
+        assert "on AMD EPYC 9V45 (Azure)" in (directory / "summary.md").read_text()
         summary = directory / "k6.json"
         summary.write_text(json.dumps({**RECORDED, "metrics": metrics}))
         return summary
@@ -114,6 +125,8 @@ def test_a_valid_run_shows_both_sides(
     # A gap is a result, so the command succeeds if every promise was kept.
     assert load(tmp_path / "run") == 0
     written = (tmp_path / "run" / "summary.md").read_text()
+    assert json.loads((tmp_path / "run" / "run.json").read_text())["minutes"] == 2
+    assert "1.83 of the machine's 4 cores were busy on average, and 0.42 were stolen" in written
     assert "| view-order | 120 | 120 | 29 |" in written
     assert "| view-order | requests | 120 | 98 | **+22** |" in written
     assert "| place-order | in time (500 ms) | 58.54% | 100.00% | **-41.46** |" in written
@@ -283,6 +296,21 @@ def test_a_recording_that_cannot_be_saved_fails_the_run(
 
 
 @pytest.mark.usefixtures("running_lab")
+def test_a_machine_that_nobody_measured_costs_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> Use:
+        raise lab.LoadError("Prometheus has no data for: node_cpu_seconds_total.")
+
+    recorded_run(monkeypatch)
+    monkeypatch.setattr(ran_on, "use", fail)
+    assert load(tmp_path) == 0
+    written = (tmp_path / "summary.md").read_text()
+    assert "Nobody knows how busy the machine was: Prometheus has no data for" in written
+    assert "| place-order-latency | gateway | 0 | 10,000 | 0.000 | kept |" in written
+
+
+@pytest.mark.usefixtures("running_lab")
 def test_without_the_gateways_side_the_users_side_is_kept_and_the_run_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -346,7 +374,11 @@ def test_a_failed_run_removes_the_page_and_the_recording_of_an_earlier_one(
     assert load(tmp_path) == 0
     monkeypatch.setattr(k6, "run", fail)
     assert load(tmp_path) == 1
-    assert not (tmp_path / "summary.md").exists()
+    # Only what was known before the traffic.
+    assert (tmp_path / "summary.md").read_text() == (
+        "\nCommit `c787ef0b937d`, on AMD EPYC 9V45 (Azure), where Docker has 4 CPUs and "
+        "15.6 GiB of memory.\n"
+    )
     assert not (tmp_path / "metrics.jsonl.gz").exists()
 
 

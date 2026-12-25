@@ -69,7 +69,7 @@ make baseline MINUTES=1    # to try it out
 - **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
 - **Watched while it runs.** Every 5 seconds, k6 sends what it has measured to Prometheus (see [Metrics](observability.md#metrics)). If Prometheus is away, k6 goes on sending traffic all the same.
 
-At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`), its log (`k6.log`), which has a line for each request that got no answer, and [everything that Prometheus measured](#what-prometheus-measured-kept) (`metrics.jsonl.gz`).
+At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, next to [the commit and the machine](#what-it-ran-on) (`run.json`), k6's own numbers (`k6.json`), its log (`k6.log`), which has a line for each request that got no answer, and [everything that Prometheus measured](#what-prometheus-measured-kept) (`metrics.jsonl.gz`).
 
 **When the command fails, its error says why:** `the lab broke its promises`, `there is nothing to judge`, `nobody can say`, or `the measurement failed, not the lab`. The first three are [the verdict's](#did-the-lab-keep-its-promises). A failed request doesn't have to break a promise: that is what an error budget is for.
 
@@ -123,6 +123,15 @@ With a target of 99.5%, one bad request in 2,000 makes a burn rate of 0.1. With 
 - **Orders are judged later.** Whether an order was completed in time is known 40 seconds after it was placed. So the command waits for up to 50 seconds before it prints this table.
 - **Both sides count for availability, and the worse one decides.** A gateway that is gone counts no failures. So the users' count has a say too, and more is bad in it than in the SLOs' alerts: every request without an answer. The gateway writes some of those down as "the user left" (its code 499), and the SLO takes that for good, since people do close their tabs. In this run, nobody does: k6 leaves only after 20 seconds of waiting.
 - **Only the gateway counts for latency.** k6 shares your machine with everything else on it, and a busy moment there would look like a slow lab. The price: the gateway's clock starts when a request reaches it. In the run above, four in ten answers were late for the users, and none for the gateway. So where the gap "in time" is bold, the page says below the verdict that it isn't in there.
+
+### What it ran on
+
+The same lab is slower on a slower machine. So the page names the commit and the machine first: its processor, its cloud if it is in one, and the CPUs and the memory that Docker has there. `run.json` says the same and more, such as the kernel, Docker's version and the run's address on GitHub, with the names that `budget.json` has for them. What git or Docker can't tell is "unknown" on the page, and the run goes on.
+
+- **The commit is the one that was checked out.** On your machine, the running lab may be older than that: `make up` brings it up to date.
+- **How busy the machine was** stands above the verdict, because two machines with the same processor [aren't equally fast](budget.md#reading-these-numbers). It counts everything on the machine that Docker runs on: the lab, and whatever else ran there. On Linux, as on GitHub's runners, k6 is part of that. On a Mac it isn't, because Docker has a machine of its own there and k6 runs outside it. So don't compare the cores of the two. Busy is the time spent working, added up, as in [the budget](#what-the-lab-costs-to-run). Stolen is what the host gave to another machine, as far as the host tells: one that takes some and says nothing looks like one that takes nothing. If Prometheus wasn't there for the whole run, the page says that nobody knows.
+
+None of this is judged, and none of it changes the verdict. It is there for whoever reads "BROKEN", and wants to know if it was the lab or the machine under it.
 
 ### What Prometheus measured, kept
 
