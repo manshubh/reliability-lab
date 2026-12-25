@@ -18,6 +18,7 @@ from lab_dashboards.panels import (
     REQUESTS_PER_SECOND,
     SECONDS,
     SHARE,
+    VIOLET,
     Panel,
     Query,
     State,
@@ -29,10 +30,14 @@ from lab_dashboards.panels import (
     quantile,
     with_limit,
 )
+from lab_slos.alerts import BURNS, allowed
 from lab_slos.files import Freshness, Latency, Slo
 
 # In the order a user takes them, which is also the order of their lines.
 COLORS = {"browse": BLUE, "view-order": AQUA, "place-order": ORANGE}
+
+# The lowest burn rate that an alert waits for: the slow one's.
+BURNS_TOO_FAST = float(min(burn.rate for burn in BURNS))
 
 # The gateway's series for the journeys' routes, and no other route's.
 OF_A_JOURNEY = 'journey!=""'
@@ -73,6 +78,33 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
             states=[State(1, "firing", BAD), State(0, "quiet", GOOD)],
             width=20,
             height=5,
+        ),
+        with_limit(
+            dashed(
+                lines(
+                    "Burn rate by SLO",
+                    "How fast each promise uses up its error budget: the share of bad answers in "
+                    "the last 2 minutes, divided by the share that may be bad. Near 0 is healthy. "
+                    "At 1, a month's budget lasts just a month. Above the red line, "
+                    f"{BURNS_TOO_FAST:g}, an alert may be on its way: both alerts look at these 2 "
+                    "minutes. The latency SLOs are dashed. A gap means that there was nothing to "
+                    "judge.",
+                    unit=COUNT,
+                    queries=[
+                        Query(
+                            f'slo:bad_ratio:rate2m{{slo="{slo.name}"}} / {allowed(slo)}',
+                            f"{slo.journey} {slo.name.removeprefix(f'{slo.journey}-')}",
+                        )
+                        for slo in slos
+                    ],
+                    # Not in COLORS: nobody sends a request to process-order.
+                    colors={**COLORS, "process-order": VIOLET},
+                    axis_to=BURNS_TOO_FAST + 1,
+                    width=24,
+                ),
+                ending="latency",
+            ),
+            BURNS_TOO_FAST,
         ),
         lines(
             "Requests by journey",

@@ -173,6 +173,228 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "How fast each promise uses up its error budget: the share of bad answers in the last 2 minutes, divided by the share that may be bad. Near 0 is healthy. At 1, a month's budget lasts just a month. Above the red line, 6, an alert may be on its way: both alerts look at these 2 minutes. The latency SLOs are dashed. A gap means that there was nothing to judge.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "axisSoftMax": 7.0,
+            "lineWidth": 2,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 6.0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^browse( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#338ced",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^view-order( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00a888",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^place-order( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#e76624",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^process-order( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#9887ef",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/latency$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "id": 3,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "asc"
+        }
+      },
+      "repeatDirection": "h",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"browse-availability\"} / 0.005",
+          "instant": false,
+          "legendFormat": "browse availability",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"browse-latency\"} / 0.01",
+          "instant": false,
+          "legendFormat": "browse latency",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"place-order-availability\"} / 0.005",
+          "instant": false,
+          "legendFormat": "place-order availability",
+          "range": true,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"place-order-latency\"} / 0.01",
+          "instant": false,
+          "legendFormat": "place-order latency",
+          "range": true,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"process-order-freshness\"} / 0.01",
+          "instant": false,
+          "legendFormat": "process-order freshness",
+          "range": true,
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"view-order-availability\"} / 0.005",
+          "instant": false,
+          "legendFormat": "view-order availability",
+          "range": true,
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "slo:bad_ratio:rate2m{slo=\"view-order-latency\"} / 0.01",
+          "instant": false,
+          "legendFormat": "view-order latency",
+          "range": true,
+          "refId": "G"
+        }
+      ],
+      "title": "Burn rate by SLO",
+      "transparent": false,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "description": "How much traffic each journey gets at the gateway. A sudden drop is as bad a sign as errors: requests that never arrive can't fail.",
       "fieldConfig": {
         "defaults": {
@@ -238,9 +460,9 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 5
+        "y": 13
       },
-      "id": 3,
+      "id": 4,
       "options": {
         "legend": {
           "calcs": [],
@@ -341,9 +563,9 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 5
+        "y": 13
       },
-      "id": 4,
+      "id": 5,
       "options": {
         "legend": {
           "calcs": [],
@@ -466,9 +688,9 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 5
+        "y": 13
       },
-      "id": 5,
+      "id": 6,
       "options": {
         "legend": {
           "calcs": [],
@@ -580,9 +802,9 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 5
+        "y": 13
       },
-      "id": 6,
+      "id": 7,
       "options": {
         "legend": {
           "calcs": [],
@@ -675,9 +897,9 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 13
+        "y": 21
       },
-      "id": 7,
+      "id": 8,
       "options": {
         "legend": {
           "calcs": [],
@@ -786,9 +1008,9 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 13
+        "y": 21
       },
-      "id": 8,
+      "id": 9,
       "options": {
         "legend": {
           "calcs": [],
@@ -870,9 +1092,9 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 13
+        "y": 21
       },
-      "id": 9,
+      "id": 10,
       "options": {
         "legend": {
           "calcs": [],
@@ -959,9 +1181,9 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 13
+        "y": 21
       },
-      "id": 10,
+      "id": 11,
       "options": {
         "legend": {
           "calcs": [],

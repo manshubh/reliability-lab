@@ -17,20 +17,20 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 
 Two dashboards, in Grafana's folder "Reliability Lab". Each links to the other, for the same time range.
 
-- **[Journeys](http://localhost:3000/d/lab-journeys): are users OK?** The alerts firing now and over time; each journey's requests, errors, latency and share of fast enough answers, measured at the gateway; the share of orders that are late, how long orders take to complete, how many are pending and for how long.
+- **[Journeys](http://localhost:3000/d/lab-journeys): are users OK?** The alerts firing now and over time; how fast each promise uses up its error budget; each journey's requests, errors, latency and share of fast enough answers, measured at the gateway; the share of orders that are late, how long orders take to complete, how many are pending and for how long.
 - **[Services](http://localhost:3000/d/lab-services): if not, why?** Each service's requests, errors and p99 latency; the same for the calls between them, as the caller sees them; the database connections in use and the waits for one; order jobs and their attempts; the pods ready, of those wanted; and the CPU and memory of each node.
 
 How to read them:
 
 - **Each panel explains itself.** Its description (the "i" next to the title) says what it answers and what a bad value looks like.
-- **Rates are over the last minute, always.** Grafana's usual window grows as you zoom out, so the same moment would read differently at each zoom. Here it doesn't, and a spike shorter than a minute shows as a lower bump a minute long.
+- **Rates are over the last minute.** Grafana's usual window grows as you zoom out, so the same moment would read differently at each zoom. Here it doesn't, and a spike shorter than a minute shows as a lower bump a minute long. One panel looks back 2 minutes: "Burn rate by SLO", because [both alerts](slos.md#from-a-promise-to-an-alert) do. With 2 requests a second, as `view-order` gets under the baseline load, a single failure in that time is a burn rate of 0.8. So a short bump there is no reason to worry.
 - **0% errors is a measurement, a gap is not.** A ratio or a latency with no requests in the last minute has nothing to measure, so the line has a gap. In a total outage, "Fast enough" has one too: like [the latency SLO](slos.md), it leaves out the 5xx, and then no answer is left. "Errors by journey" shows 100% at that moment.
 - **Percentiles are estimates.** They are read from histogram buckets, so they are only as fine as those: payments-sim answers in about 50 ms, and its p99 reads 99.5 ms, as its bucket ends at 100 ms. "Fast enough" is exact, because each threshold is a bucket's edge.
 - **An order can fail without a single failed request.** Placing it only stores it; the charge comes later. With payments-sim refusing every charge, all the panels about requests stay healthy. "Pending orders" and "Oldest pending order" climb, and "Order completion time" stops, since it only sees orders that complete. 40 seconds later, when the first of those orders is judged, "Late orders" climbs too, and soon [the alert](slos.md) fires.
 
 The dashboards are code, in `tools/dashboards`: Python, with Grafana's [Foundation SDK](https://github.com/grafana/grafana-foundation-sdk). The JSON it generates is committed in `reliability/dashboards`, so a change shows in review as the dashboard it makes. Grafana lets you try a change with "Make editable", but can't save it: these dashboards come from files. To change a panel:
 
-1. Edit it in `tools/dashboards/src/lab_dashboards/journeys.py` or `services.py`. To add one, copy a panel like it. The limits of "Fast enough", and the one for orders, come from the [SLO files](slos.md): to change one, change it there.
+1. Edit it in `tools/dashboards/src/lab_dashboards/journeys.py` or `services.py`. To add one, copy a panel like it. The limits of "Fast enough", the one for orders, and the shares in "Burn rate by SLO" come from the [SLO files](slos.md): to change one, change it there.
 2. Run `make dashboards`, which writes the JSON. `make test` fails if the two differ.
 3. Run `make up`, which loads it into Grafana, then `make smoke`, which runs every panel's query and fails on one that returns nothing, as a misspelt metric does.
 

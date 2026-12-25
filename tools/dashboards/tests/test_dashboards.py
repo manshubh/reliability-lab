@@ -11,7 +11,7 @@ import pytest
 
 from lab_dashboards.generate import dashboards, queries, render
 from lab_dashboards.journeys import COLORS
-from lab_slos.files import Freshness, Latency, Slo, load
+from lab_slos.files import Availability, Freshness, Latency, Slo, load
 
 REPO = Path(__file__).parents[3]
 
@@ -137,6 +137,44 @@ def test_the_panels_about_orders_take_their_limit_from_the_slo() -> None:
 def test_late_orders_are_a_share_of_the_orders_that_are_due() -> None:
     (late,) = [q.expr for q in queries(OTHER_SLOS) if q.panel == "Late orders"]
     assert late == ("sum(rate(cnpg_orders_late_total[1m])) / sum(rate(cnpg_orders_due_total[1m]))")
+
+
+def test_the_burn_rate_is_the_share_that_is_bad_over_the_share_that_may_be() -> None:
+    slos = [*OTHER_SLOS, Slo("browse-availability", "browse", "It is there.", Availability(), 99.7)]
+    burning = [q.expr for q in queries(slos) if q.panel == "Burn rate by SLO"]
+    assert burning == [
+        'slo:bad_ratio:rate2m{slo="place-order-latency"} / 0.01',
+        'slo:bad_ratio:rate2m{slo="browse-latency"} / 0.01',
+        'slo:bad_ratio:rate2m{slo="process-order-freshness"} / 0.01',
+        'slo:bad_ratio:rate2m{slo="browse-availability"} / 0.003',
+    ]
+
+
+def test_every_slo_has_a_line_of_its_own_color() -> None:
+    panels = {panel["title"]: panel for panel in BOARDS["journeys.json"]["panels"]}
+    burning = panels["Burn rate by SLO"]
+    names = [target["legendFormat"] for target in burning["targets"]]
+    assert names == [
+        "browse availability",
+        "browse latency",
+        "place-order availability",
+        "place-order latency",
+        "process-order freshness",
+        "view-order availability",
+        "view-order latency",
+    ]
+    colored = {
+        override["matcher"]["options"].strip("/"): override["properties"][0]["value"]["fixedColor"]
+        for override in burning["fieldConfig"]["overrides"]
+        if override["properties"][0]["id"] == "color"
+    }
+    found = [[color for name, color in colored.items() if re.search(name, n)] for n in names]
+    # Only the two of a journey share one, and there the second is dashed.
+    assert [len(colors) for colors in found] == [1] * 7
+    assert len({color for [color] in found}) == 4
+    # Above it, the slow alert may ring.
+    steps = burning["fieldConfig"]["defaults"]["thresholds"]["steps"]
+    assert [step["value"] for step in steps] == [None, 6]
 
 
 def repeated(values: Any) -> list[Any]:
