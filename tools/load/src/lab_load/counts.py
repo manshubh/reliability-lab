@@ -5,17 +5,16 @@ here: those counters come from the SLO files' own tool, and the alerts watch the
 same ones. For the users, k6 decides it (load/baseline.js, "judge").
 """
 
-import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from itertools import accumulate, chain
 
 from lab_load.gateway import growth
 from lab_load.lab import LoadError
-from lab_load.prometheus import CLOCKS_APART_SECONDS, Prometheus, Samples, wait_until
+from lab_load.prometheus import CLOCKS_APART_SECONDS, Prometheus, Samples
 from lab_load.results import Run
-from lab_load.verdict import Count
+from lab_load.verdict import Count, Missing, Verdict, worst
 from lab_slos.counters import counters
-from lab_slos.files import Availability, Freshness, Slo
+from lab_slos.files import Availability, Freshness, Latency, Slo
 
 # The first minute isn't judged, as nothing is warm yet then: the first order of a
 # trial took 407 ms. The count begins with the last reading before this time.
@@ -25,6 +24,25 @@ NOT_JUDGED_SECONDS = 60 + 5
 # How long the database's exporter goes on giving the same answer
 # (metricsQueriesTTL in platform/data/orders-db.yaml).
 ANSWER_KEPT_SECONDS = 4
+
+
+def limits_ms(slos: Sequence[Slo]) -> dict[str, int]:
+    """How soon each journey must be answered, in milliseconds."""
+    return {
+        slo.journey: slo.indicator.threshold_ms
+        for slo in slos
+        if isinstance(slo.indicator, Latency)
+    }
+
+
+def judge(prometheus: Prometheus, slo: Slo, run: Run) -> Verdict | Missing:
+    """Whatever can't be read for one SLO, the others still get their verdict."""
+    try:
+        if isinstance(slo.indicator, Freshness):
+            wait_for_the_last_orders(prometheus, slo.indicator, run)
+        return worst(slo, counts(prometheus, slo, run))
+    except LoadError as error:
+        return Missing(slo, str(error))
 
 
 def counts(prometheus: Prometheus, slo: Slo, run: Run) -> list[Count]:
@@ -46,6 +64,12 @@ def counts(prometheus: Prometheus, slo: Slo, run: Run) -> list[Count]:
         return _grown(series, run, f"the {by}'s", delay)
 
     every, part = count(which.all), count(which.part)
+    if isinstance(slo.indicator, Latency) and every and not read(which.part):
+        # Not "all of them were late".
+        raise LoadError(
+            f"the gateway didn't count {slo.journey}'s answers within "
+            f"{slo.indicator.threshold_ms} ms, the limit in the SLO file."
+        )
     found = [Count(by, part if which.part_is == "bad" else every - part, every)]
     if isinstance(slo.indicator, Availability):
         found.append(_users(slo.journey, run, read))
@@ -95,10 +119,10 @@ def wait_for_the_last_orders(prometheus: Prometheus, indicator: Freshness, run: 
     due = run.ended + CLOCKS_APART_SECONDS + settled_after(indicator)
     # Whichever of the database's pods it is: they all count the same table.
     read_at = "timestamp(cnpg_orders_due_total)"
-    wait_until(
+    prometheus.wait_until(
         lambda: any(at > due for at in prometheus.latest(read_at)),
         "Prometheus couldn't read the database's counts of orders after the run.",
-        due_in=max(0, due - time.time()),
+        due=due,
     )
 
 

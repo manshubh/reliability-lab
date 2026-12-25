@@ -10,8 +10,12 @@ from collections.abc import Mapping
 from itertools import pairwise
 
 from lab_load.lab import LoadError
-from lab_load.prometheus import CLOCKS_APART_SECONDS, Prometheus, Samples, wait_until
+from lab_load.prometheus import CLOCKS_APART_SECONDS, Prometheus, Samples
 from lab_load.results import Run, Seen
+
+
+class NoBucket(LoadError):
+    """The gateway doesn't count by a journey's limit."""
 
 
 def seen(prometheus: Prometheus, limits_ms: Mapping[str, int], run: Run) -> dict[str, Seen]:
@@ -46,7 +50,7 @@ def seen(prometheus: Prometheus, limits_ms: Mapping[str, int], run: Run) -> dict
             in_time=count(in_time),
         )
         if counted[journey].served and not series(in_time):
-            raise LoadError(
+            raise NoBucket(
                 f"The running gateway doesn't count {journey}'s answers within {limit_ms} ms, "
                 "the limit in the SLO file. 'make up' brings the two together."
             )
@@ -77,7 +81,8 @@ def _wait_for_a_reading_after(end: float, prometheus: Prometheus) -> None:
     # For each pod that is there now, when it was read, or 0 if that failed: up
     # is then 0. A pod that is gone has no more to say.
     read_at = 'up{job="gateway/traefik"} * timestamp(up{job="gateway/traefik"})'
-    wait_until(
+    prometheus.wait_until(
         lambda: all(at > end for at in prometheus.latest(read_at)),
         "Prometheus couldn't read every pod of the gateway after the run.",
+        due=end,
     )

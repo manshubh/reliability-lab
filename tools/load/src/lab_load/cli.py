@@ -1,4 +1,4 @@
-"""Command line entry point: ``load run`` and ``load open``."""
+"""Command line entry point: ``load run``, ``load open`` and ``load judge``."""
 
 import argparse
 import signal
@@ -8,14 +8,12 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lab_load import compare, counts, gateway, k6, lab, ran_on, recording, results, verdict
+from lab_load import again, compare, counts, gateway, k6, lab, ran_on, recording, results, verdict
 from lab_load.page import Page, annotate
 from lab_load.prometheus import Prometheus
 from lab_load.results import Run
 from lab_load.verdict import Missing, Verdict
-from lab_slos.files import Freshness, Latency, Slo, SloError, load
-
-RECORDING = "metrics.jsonl.gz"
+from lab_slos.files import Freshness, Slo, SloError, load
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     show = commands.add_parser("open", help="run a Prometheus that has what one kept from a run")
     show.add_argument("directory", metavar="DIR", type=Path, help="where that run's files are")
+    kept = commands.add_parser("judge", help="judge kept runs again, and print a row for each")
+    kept.add_argument(
+        "runs", metavar="RUN", type=Path, nargs="+", help="a run's folder, with baseline/ in it"
+    )
+    kept.add_argument("--slos", metavar="DIR", type=Path, required=True, help="the SLO files")
     args = parser.parse_args(argv)
     # Without this, a SIGTERM would end this process at once, and leave k6
     # sending. As an exception, it stops k6 on its way out, as Ctrl-C does. So
@@ -49,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "open":
             show_recording(args.directory)
+        elif args.command == "judge":
+            judge_again(args.runs, read_slos(args.slos))
         else:
             minutes, warn = whole_minutes(args.minutes), only_warns(args.on_broken)
             measure(args.script, args.directory, minutes, args.slos, warn)
@@ -91,12 +96,7 @@ def read_slos(directory: Path) -> list[Slo]:
 
 def measure(script: Path, directory: Path, minutes: int, slo_files: Path, warn: bool) -> None:
     slos = read_slos(slo_files)
-    # How soon each journey must be answered, in milliseconds.
-    limits_ms = {
-        slo.journey: slo.indicator.threshold_ms
-        for slo in slos
-        if isinstance(slo.indicator, Latency)
-    }
+    limits_ms = counts.limits_ms(slos)
     address = lab.gateway()
     # Now, and not after half an hour, when the run would have been for nothing.
     prometheus = Prometheus(lab.prometheus())
@@ -104,7 +104,7 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path, warn: 
     directory.mkdir(parents=True, exist_ok=True)
     page = Page(directory / "summary.md")
     # If this run fails, an earlier one's must not pass for its own.
-    (directory / RECORDING).unlink(missing_ok=True)
+    (directory / recording.FILE).unlink(missing_ok=True)
     # Before the traffic, so that a run that dies half-way has it too.
     page.tell(ran_on.sentence(ran_on.write(directory / ran_on.FILE, minutes)))
     print(f"\nSending {script.stem} traffic to {address} for {minutes} min", flush=True)
@@ -151,9 +151,9 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path, warn: 
 
     # Whatever came out, above all when it was bad.
     try:
-        size = recording.save(prometheus, directory / RECORDING, since=run.prepared)
+        size = recording.save(prometheus, directory / recording.FILE, since=run.prepared)
         page.tell(
-            f"What Prometheus measured is in `{RECORDING}`: {size}. Opened, it shows whatever "
+            f"What Prometheus measured is in `{recording.FILE}`: {size}. Opened, it shows whatever "
             f"ended, such as a pod or an alert, for up to {recording.AFTERLIFE_SECONDS} s more."
         )
     except lab.LoadError as error:
@@ -180,18 +180,13 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path, warn: 
 
 
 def judge(prometheus: Prometheus, slo: Slo, run: Run) -> Verdict | Missing:
-    """Whatever can't be read for one SLO, the others still get their verdict."""
-    try:
-        if isinstance(slo.indicator, Freshness):
-            after = slo.indicator.judged_after_seconds
-            print(
-                f"\nWaiting for the last orders: each is judged {after} s after it was placed.",
-                flush=True,
-            )
-            counts.wait_for_the_last_orders(prometheus, slo.indicator, run)
-        return verdict.worst(slo, counts.counts(prometheus, slo, run))
-    except lab.LoadError as error:
-        return Missing(slo, str(error))
+    if isinstance(slo.indicator, Freshness):
+        after = slo.indicator.judged_after_seconds
+        print(
+            f"\nWaiting for the last orders: each is judged {after} s after it was placed.",
+            flush=True,
+        )
+    return counts.judge(prometheus, slo, run)
 
 
 def _a_minute(run: Run, minutes: int) -> dict[str, int]:
@@ -201,13 +196,20 @@ def _a_minute(run: Run, minutes: int) -> dict[str, int]:
     return {**planned, "process-order": planned["place-order"]}
 
 
+def judge_again(runs: list[Path], slos: list[Slo]) -> None:
+    rows = []
+    # One after the other: promtool needs over 1 GB for a run of 30 minutes.
+    for run in runs:
+        print(f"Judging {run.name}", file=sys.stderr, flush=True)
+        rows.append(again.judge(run, slos))
+    print(again.table(rows, slos), flush=True)
+    # A broken promise is what the table is for. A gap in it isn't.
+    if gaps := [row.run for row in rows if row.gaps]:
+        raise lab.LoadError(f"these runs couldn't be judged, or not in full: {', '.join(gaps)}")
+
+
 def show_recording(directory: Path) -> None:
-    summary = directory / "k6.json"
-    if not summary.is_file():
-        raise lab.LoadError(f"there is no run in {directory}: it has no {summary.name}")
-    if not (directory / RECORDING).is_file():
-        raise lab.LoadError(f"the run in {directory} has no recording ({RECORDING})")
-    run = results.read(summary)
+    run = again.kept(directory)
     # Prometheus shows the last hour, in which nothing happened. This is the run.
     shown = {
         "g0.expr": "slo:bad_ratio:rate2m",
@@ -215,7 +217,7 @@ def show_recording(directory: Path) -> None:
         "g0.range_input": f"{run.ended - run.prepared:.0f}s",
         "g0.end_input": f"{datetime.fromtimestamp(run.ended, UTC):%Y-%m-%d %H:%M:%S}",
     }
-    with recording.opened(directory / RECORDING) as prometheus:
+    with recording.opened(directory / recording.FILE) as prometheus:
         print(
             f"The run from {_utc(run.started)} to {_utc(run.ended)}, until Ctrl-C:\n"
             f"http://{prometheus.address}/query?{urllib.parse.urlencode(shown)}",

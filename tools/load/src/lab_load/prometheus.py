@@ -60,6 +60,20 @@ class Prometheus:
         """The names of the metrics that have a series which selector matches."""
         return self._get("label/__name__/values", {"match[]": selector, "start": f"{since:.3f}"})
 
+    def wait_until(self, read: Callable[[], bool], problem: str, due: float) -> None:
+        """Ask every second whether it has read what is needed, up to 30 s after it is due."""
+        deadline = time.monotonic() + max(0, due - time.time()) + PATIENCE_SECONDS
+        while True:
+            try:
+                if read():
+                    return
+                trouble = problem
+            except LoadError as error:
+                trouble = str(error)
+            if time.monotonic() > deadline:
+                raise LoadError(trouble)
+            time.sleep(1)
+
     def _ask(self, query: str, **settings: str) -> Any:
         return self._get("query", {"query": query, **settings})["result"]
 
@@ -84,18 +98,3 @@ class Prometheus:
                 f"{body.decode(errors='replace')[:200]}"
             )
         return json.loads(body)["data"]
-
-
-def wait_until(read: Callable[[], bool], problem: str, due_in: float = 0) -> None:
-    """Ask every second whether Prometheus has read what is needed, up to 30 s after it is due."""
-    deadline = time.monotonic() + due_in + PATIENCE_SECONDS
-    while True:
-        try:
-            if read():
-                return
-            trouble = problem
-        except LoadError as error:
-            trouble = str(error)
-        if time.monotonic() > deadline:
-            raise LoadError(trouble)
-        time.sleep(1)

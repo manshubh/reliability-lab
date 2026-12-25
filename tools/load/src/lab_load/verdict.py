@@ -118,6 +118,20 @@ _WORDS = {
     Answer.BROKEN: "**BROKEN**",
 }
 
+
+def cell(judged: Verdict | Missing) -> str:
+    """The same in a few characters, for a table with many runs. Bold is what isn't good."""
+    if isinstance(judged, Missing):
+        return "**missing**"
+    rate = _rate(judged)
+    return {
+        Answer.KEPT: rate,
+        Answer.TOO_SHORT: f"{rate} (too short to say)",
+        Answer.NO_DATA: "**NO DATA**",
+        Answer.BROKEN: f"**{rate}**",
+    }[judged.answer]
+
+
 NOTES = f"""\
 - The first minute of the run isn't judged: nothing is warm yet then.
 - The burn rate is the share of bad answers, divided by the share that the promise allows. A \

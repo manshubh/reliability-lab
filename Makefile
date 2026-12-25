@@ -332,6 +332,12 @@ open-baseline: | require-tools ## Open what Prometheus measured during a baselin
 	@if [ -z "$(RUN)" ]; then echo "Say which run: make open-baseline RUN=evidence/<run>" >&2; exit 1; fi
 	@cd tools && exec uv run --locked load open "$(abspath $(RUN))/baseline"
 
+RUNS ?=
+.PHONY: judge-baselines
+judge-baselines: | require-tools ## Judge kept baseline runs again, by the SLO files as they are now, in one table (RUNS="evidence/<run> evidence/<run>")
+	@if [ -z "$(RUNS)" ]; then echo 'Say which runs: make judge-baselines RUNS="evidence/<run> evidence/<run>"' >&2; exit 1; fi
+	@cd tools && exec uv run --locked load judge $(abspath $(RUNS)) --slos "$(CURDIR)/reliability/slos"
+
 plan: ## Write plan.json: the experiment groups to run
 gameday: ## Run experiments on the current cluster (GROUP=, EXP=, VARIANT=)
 report: ## Build the results file, report and trends from evidence

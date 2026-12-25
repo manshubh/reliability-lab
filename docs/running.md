@@ -152,6 +152,21 @@ It prints a link that shows the time of the run. If you go there yourself, choos
 - **The file is plain.** `gunzip -c metrics.jsonl.gz` prints a line of JSON for each series: its labels, and its samples, as Prometheus had them.
 - **What ended shows for up to 15 seconds more.** When a pod or an alert goes, Prometheus puts a mark at the end of its series, and doesn't give that mark away. Without it, a query takes the last value that it finds. By default, it looks back 5 minutes for one. Everything in the lab is read every 5 seconds, so here it looks back 15.
 
+### Kept runs, side by side
+
+One good run is an anecdote. To see how far apart several lie, judge them again, in one table:
+
+```sh
+make judge-baselines RUNS="evidence/<run> evidence/<run>"   # with a space between two runs
+```
+
+It prints a row for each run: the processor, how long the traffic lasted, the burn rate of each SLO, how busy the machine was, and which alerts rang. A broken promise is bold. It needs no lab, takes about 6 seconds for a run of 30 minutes, and changes nothing in the runs' folders.
+
+- **The rules are the run's own, and the targets are those in `reliability/slos` now.** So you can try a target out: change a `target_percent` there, and the table says what the same runs would have said. That works for a target, not for every limit. A new `threshold_ms` needs a bucket that the gateway counted by during the run (`buckets` in `platform/gateway/traefik-values.yaml`), or that promise is missing. And a new `threshold_seconds` for `process-order-freshness` changes nothing: the database decided during the run which orders were late.
+- **An alert can be left over.** A fault stays in the alerts' windows for 12 minutes, so one that was already ringing when the traffic began isn't this run's. The table names those apart: "none (from before: BrowseAvailabilitySlowBurn)".
+- **A run that can't be judged is named, with the reason below the table,** and the others are judged all the same. Then the command fails. A broken promise doesn't fail it: that is what the table is for.
+- **The runs of [the `baseline` workflow](#on-githubs-runners)** come as one artifact for each lab. With GitHub's own tool, `gh run download <number> --dir evidence/github` puts them where `RUNS="evidence/github/*/*"` finds all ten.
+
 ## What the lab costs to run
 
 `make budget` measures the running lab, to know what it needs of a machine, and whether a change made it need more. It lets the lab settle for a minute, watches it for five with nobody using it, and writes two files to `evidence/<run>/`, which git ignores: `summary.md`, a page to read, and `budget.json`, with every number behind it. A run is named after the time and the commit, or after `LAB_RUN_ID` if you set it.
@@ -185,6 +200,7 @@ Two workflows make the lab on fresh runners of GitHub's, half of them x64 and ha
 - **Each lab's page is on the run's page,** so nothing has to be downloaded to read ten verdicts. A missed target of `smoke`, or a broken promise of `baseline`, is a warning there.
 - **A broken promise leaves its job green.** It is what these runs are there to find. A red job is one that measured less than it should: the lab couldn't be made, the traffic wasn't sent as planned, or something couldn't be counted. Green means "kept" only without a warning. With one, a promise was broken, or the traffic was too short to judge them all, as it is under 18 minutes. The other nine labs go on in any case.
 - **Each lab's `evidence/` folder is kept as an artifact,** whether its job passed or failed. After 90 days, GitHub deletes the artifacts, and the run with its pages. The folder explains itself without them.
+- **[One table](#kept-runs-side-by-side) shows the ten next to each other,** once the artifacts are on your machine.
 - **To try again after a failure,** start a new run, or re-run only the failed jobs. "Re-run all jobs" makes GitHub delete the artifacts of the attempt before.
 - **Every image is downloaded,** as a runner starts with empty image caches.
 

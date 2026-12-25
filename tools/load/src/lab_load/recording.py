@@ -12,7 +12,7 @@ import re
 import subprocess
 import time
 import zlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,6 +20,8 @@ from typing import Any, TextIO
 
 from lab_load.lab import LoadError
 from lab_load.prometheus import PATIENCE_SECONDS, Prometheus
+
+FILE = "metrics.jsonl.gz"
 
 # Not a list of the metrics that seem useful: one that is missing can't be
 # added later.
@@ -73,6 +75,23 @@ def _write(prometheus: Prometheus, lines: TextIO, since: float) -> str:
     return f"{len(written):,} series, {samples:,} samples"
 
 
+class Recorded(Prometheus):
+    """The Prometheus of a recording. Its time stands still, but for whoever waits."""
+
+    _now = 0.0
+
+    def latest(self, query: str) -> list[float]:
+        return [float(series["value"][1]) for series in self.at(query, self._now)]
+
+    def wait_until(self, read: Callable[[], bool], problem: str, due: float) -> None:
+        """Go through the seconds in which the run itself would have asked."""
+        for after in range(PATIENCE_SECONDS + 1):
+            self._now = due + after
+            if read():
+                return
+        raise LoadError(problem)
+
+
 @contextmanager
 def opened(file: Path) -> Iterator[Prometheus]:
     """Run a Prometheus that has this recording, and nothing else, on a free port."""
@@ -93,7 +112,7 @@ def opened(file: Path) -> Iterator[Prometheus]:
         with log.open("w") as output:
             process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
         try:
-            yield Prometheus(_address(process, log))
+            yield Recorded(_address(process, log))
         finally:
             process.kill()
             process.wait()
