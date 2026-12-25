@@ -148,6 +148,20 @@ def failure(judged: Sequence[Verdict | Missing]) -> str | None:
     return "; ".join(said) or None
 
 
+def too_short(judged: Sequence[Verdict | Missing]) -> str | None:
+    """Say in one line what the run was too short for, or nothing if it wasn't."""
+    if not judged:
+        return "no verdict: the first minute isn't judged, and there was no other"
+    short = [
+        verdict.slo.name
+        for verdict in judged
+        if isinstance(verdict, Verdict) and verdict.answer is Answer.TOO_SHORT
+    ]
+    if short:
+        return f"no promise was broken, but the run was too short to say for {', '.join(short)}"
+    return None
+
+
 def _rate(verdict: Verdict) -> str:
     # Rounded down, so that one just under 0.1 doesn't read as 0.100.
     step = Decimal("0.001") if verdict.burn_rate < 1 else Decimal("0.1")

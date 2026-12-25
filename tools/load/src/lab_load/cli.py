@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from lab_load import compare, counts, gateway, k6, lab, ran_on, recording, results, verdict
+from lab_load.page import Page, annotate
 from lab_load.prometheus import Prometheus
 from lab_load.results import Run
 from lab_load.verdict import Missing, Verdict
@@ -45,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
             measure(args.script, args.directory, whole_minutes(args.minutes), args.slos)
     except lab.LoadError as error:
         print(f"error: {error}", file=sys.stderr)
+        annotate("error", str(error))
         return 1
     except KeyboardInterrupt:
         print("error: stopped before the end", file=sys.stderr)
@@ -86,22 +88,26 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
     prometheus = Prometheus(lab.prometheus())
     prometheus.check()
     directory.mkdir(parents=True, exist_ok=True)
-    page = directory / "summary.md"
-    # If this run fails, an earlier one's files must not pass for its result.
-    page.unlink(missing_ok=True)
+    page = Page(directory / "summary.md")
+    # If this run fails, an earlier one's must not pass for its own.
     (directory / RECORDING).unlink(missing_ok=True)
     # Before the traffic, so that a run that dies half-way has it too.
-    _tell(page, ran_on.sentence(ran_on.write(directory / ran_on.FILE, minutes)))
+    page.tell(ran_on.sentence(ran_on.write(directory / ran_on.FILE, minutes)))
     print(f"\nSending {script.stem} traffic to {address} for {minutes} min", flush=True)
-    run = results.read(k6.run(script, address, prometheus.address, limits_ms, minutes, directory))
+    try:
+        summary = k6.run(script, address, prometheus.address, limits_ms, minutes, directory)
+    except lab.LoadError as error:
+        page.end(f"no verdict: {error}")
+        raise
+    run = results.read(summary)
     # Each part is told as soon as it is known: whatever happens to the gateway's
     # side, the users' side is kept.
-    _tell(page, f"{results.table(run.journeys)}\n\nFrom {_utc(run.started)} to {_utc(run.ended)}.")
+    page.tell(f"{results.table(run.journeys)}\n\nFrom {_utc(run.started)} to {_utc(run.ended)}.")
     failures = []
     problems = results.problems(run, minutes)
     if problems:
         listed = "\n".join(f"- {problem}" for problem in problems)
-        _tell(page, f"**Not valid: this says nothing about the lab.**\n\n{listed}")
+        page.tell(f"**Not valid: this says nothing about the lab.**\n\n{listed}")
         failures.append("the traffic wasn't sent as planned")
     try:
         counted = gateway.seen(prometheus, limits_ms, run)
@@ -109,13 +115,13 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
     except lab.LoadError as error:
         comparison = f"**Missing: nobody knows what the gateway saw.** {error}"
         failures.append("the gateway's side is missing")
-    _tell(page, f"What the users saw, and what the gateway saw:\n\n{comparison}")
+    page.tell(f"What the users saw, and what the gateway saw:\n\n{comparison}")
     # Above the verdict: a slow lab may have been a slow machine.
     try:
         used = ran_on.used(ran_on.use(prometheus, run))
     except lab.LoadError as error:
         used = f"Nobody knows how busy the machine was: {error}"
-    _tell(page, used)
+    page.tell(used)
 
     verdicts: list[Verdict | Missing] = []
     if failures:
@@ -127,24 +133,32 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
         judged = verdict.page(verdicts, _a_minute(run, minutes), minutes)
         if slower := compare.slower_for_users(run.journeys, counted):
             judged += "\n\n" + compare.SLOWER.format(", ".join(slower))
-    _tell(page, f"Did the lab keep its promises?\n\n{judged}")
+    page.tell(f"Did the lab keep its promises?\n\n{judged}")
 
     # Whatever came out, above all when it was bad.
     try:
         size = recording.save(prometheus, directory / RECORDING, since=run.prepared)
-        _tell(
-            page,
+        page.tell(
             f"What Prometheus measured is in `{RECORDING}`: {size}. Opened, it shows whatever "
-            f"ended, such as a pod or an alert, for up to {recording.AFTERLIFE_SECONDS} s more.",
+            f"ended, such as a pod or an alert, for up to {recording.AFTERLIFE_SECONDS} s more."
         )
     except lab.LoadError as error:
-        _tell(page, f"**What Prometheus measured isn't kept.** {error}")
+        page.tell(f"**What Prometheus measured isn't kept.** {error}")
         failures.append("the recording is missing")
     print(f"\nWritten to {directory.resolve()}", flush=True)
-    if why := verdict.failure(verdicts):
-        raise lab.LoadError("; ".join([why, *failures]))
-    if failures:
-        raise lab.LoadError(f"the measurement failed, not the lab: {', and '.join(failures)}")
+    why = verdict.failure(verdicts)
+    if why:
+        why = "; ".join([why, *failures])
+    elif failures:
+        why = f"the measurement failed, not the lab: {', and '.join(failures)}"
+    short = verdict.too_short(verdicts)
+    page.end(why or short or "the lab kept its promises")
+    if why:
+        raise lab.LoadError(why)
+    # It succeeds, but not because each promise was judged and kept.
+    if short:
+        print(f"warning: {short}", file=sys.stderr)
+        annotate("warning", short)
 
 
 def judge(prometheus: Prometheus, slo: Slo, run: Run) -> Verdict | Missing:
@@ -191,13 +205,6 @@ def show_recording(directory: Path) -> None:
         )
         with suppress(KeyboardInterrupt):
             signal.pause()
-
-
-def _tell(page: Path, text: str) -> None:
-    """Print a part of the result, and add it to the page."""
-    print(f"\n{text}", flush=True)
-    with page.open("a") as file:
-        file.write(f"\n{text}\n")
 
 
 def _utc(seconds: float) -> str:

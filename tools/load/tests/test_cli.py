@@ -140,8 +140,12 @@ def test_a_valid_run_shows_both_sides(
     )
     assert "`metrics.jsonl.gz`: 4,812 series" in written
     assert (tmp_path / "run" / "metrics.jsonl.gz").read_bytes() == b"recorded"
-    shown = capsys.readouterr().out.splitlines()
-    assert [line for line in written.splitlines() if line not in shown] == []
+    title, *rest = written.splitlines()
+    assert title == "# The lab kept its promises"
+    said = capsys.readouterr()
+    assert [line for line in rest if line not in said.out.splitlines()] == []
+    # Only when each promise was judged, and kept.
+    assert said.err == ""
 
 
 @pytest.mark.usefixtures("running_lab")
@@ -172,9 +176,34 @@ def test_a_broken_promise_fails_the_run_and_is_not_called_a_failed_measurement(
         "error: the lab broke its promises: process-order-freshness (burn rate 3.0)\n"
     )
     written = (tmp_path / "summary.md").read_text()
+    assert written.startswith(
+        "# The lab broke its promises: process-order-freshness (burn rate 3.0)\n"
+    )
     assert "| process-order-freshness | database | 90 | 3,000 | 3.0 | **BROKEN** |" in written
     # It is kept above all when something went wrong.
     assert (tmp_path / "metrics.jsonl.gz").exists()
+
+
+@pytest.mark.usefixtures("running_lab")
+def test_in_a_workflow_the_run_s_page_has_it_all_and_the_reason_stands_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github = tmp_path / "step_summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(github))
+    recorded_run(monkeypatch)
+    assert load(tmp_path) == 0
+    assert github.read_text() == (tmp_path / "summary.md").read_text()
+    assert "::" not in capsys.readouterr().out
+    count(monkeypatch, 90, 9_000)
+    assert load(tmp_path) == 1
+    assert github.read_text() == (tmp_path / "summary.md").read_text()
+    [annotation] = [s for s in capsys.readouterr().out.splitlines() if s.startswith("::")]
+    assert annotation.startswith(
+        "::error::the lab broke its promises: browse-availability (burn rate 2.0), browse-lat"
+    )
+    # Before there is a page, too.
+    assert load(tmp_path, minutes="ten") == 1
+    assert capsys.readouterr().out == "::error::MINUTES must be a whole number above 0, got 'ten'\n"
 
 
 @pytest.mark.usefixtures("running_lab")
@@ -190,14 +219,21 @@ def test_nothing_to_judge_fails_the_run(
 
 
 @pytest.mark.usefixtures("running_lab")
-def test_a_run_too_short_to_say_anything_succeeds(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_run_too_short_to_say_anything_succeeds_but_not_in_silence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "step_summary"))
     recorded_run(monkeypatch)
     count(monkeypatch, 1, 120)
     assert load(tmp_path) == 0
     # The run recorded has 120 orders to view, taken here for two minutes' worth.
     written = (tmp_path / "summary.md").read_text()
+    # Not that they were kept.
+    short = "o promise was broken, but the run was too short to say for browse-availability, "
+    assert written.startswith(f"# N{short}")
+    said = capsys.readouterr()
+    assert said.err.startswith(f"warning: n{short}")
+    assert f"\n::warning::n{short}" in said.out
     assert "| 1 | 120 | 1.6 | too short to say (try `MINUTES=35`) |" in written
     # Each order placed is one to process, and there were 360.
     late = "| process-order-freshness | gateway | 1 | 120 | 0.833 |"
@@ -215,7 +251,10 @@ def test_a_run_of_one_minute_has_no_verdict_and_waits_for_no_order(
     monkeypatch.setattr(counts, "wait_for_the_last_orders", fail)
     monkeypatch.setattr(counts, "counts", fail)
     assert load(tmp_path, minutes="1") == 0
-    assert "No verdict on the lab: the first minute isn't judged" in capsys.readouterr().out
+    said = capsys.readouterr()
+    assert "No verdict on the lab: the first minute isn't judged" in said.out
+    assert said.err.startswith("warning: no verdict: the first minute isn't judged")
+    assert (tmp_path / "summary.md").read_text().startswith("# No verdict: the first minute isn't")
     assert (tmp_path / "metrics.jsonl.gz").exists()
 
 
@@ -359,6 +398,7 @@ def test_an_invalid_run_fails_and_says_so_in_its_file_too(
     assert "**BROKEN**" not in written
     assert (tmp_path / "metrics.jsonl.gz").exists()
     error = capsys.readouterr().err
+    assert written.startswith("# The measurement failed, not the lab: the traffic wasn't sent as")
     assert "the measurement failed, not the lab" in error
     assert "promises" not in error
 
@@ -374,9 +414,10 @@ def test_a_failed_run_removes_the_page_and_the_recording_of_an_earlier_one(
     assert load(tmp_path) == 0
     monkeypatch.setattr(k6, "run", fail)
     assert load(tmp_path) == 1
-    # Only what was known before the traffic.
+    # Only how it ended, and what was known before the traffic.
     assert (tmp_path / "summary.md").read_text() == (
-        "\nCommit `c787ef0b937d`, on AMD EPYC 9V45 (Azure), where Docker has 4 CPUs and "
+        "# No verdict: k6 left no result\n\n"
+        "Commit `c787ef0b937d`, on AMD EPYC 9V45 (Azure), where Docker has 4 CPUs and "
         "15.6 GiB of memory.\n"
     )
     assert not (tmp_path / "metrics.jsonl.gz").exists()
@@ -430,7 +471,9 @@ def test_a_sigterm_while_it_waits_for_the_orders_leaves_no_recording(
     with pytest.raises(SystemExit, match="stopped before the end"):
         load(tmp_path)
     # What was known by then is on the page.
-    assert "What the users saw" in (tmp_path / "summary.md").read_text()
+    written = (tmp_path / "summary.md").read_text()
+    assert "What the users saw" in written
+    assert written.startswith("# Not finished: it is still running, was stopped, or crashed\n")
     assert not list(tmp_path.glob("metrics*"))
 
 

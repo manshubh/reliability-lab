@@ -1,9 +1,15 @@
-"""Stand-ins for the commands that the tool runs."""
+"""What every test needs: no trace of GitHub, and stand-ins for the commands that the tool runs."""
 
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def not_on_github(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests run there as well, and their pages don't belong on GitHub's."""
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
 
 @pytest.fixture

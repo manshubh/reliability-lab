@@ -69,9 +69,11 @@ make baseline MINUTES=1    # to try it out
 - **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
 - **Watched while it runs.** Every 5 seconds, k6 sends what it has measured to Prometheus (see [Metrics](observability.md#metrics)). If Prometheus is away, k6 goes on sending traffic all the same.
 
-At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, next to [the commit and the machine](#what-it-ran-on) (`run.json`), k6's own numbers (`k6.json`), its log (`k6.log`), which has a line for each request that got no answer, and [everything that Prometheus measured](#what-prometheus-measured-kept) (`metrics.jsonl.gz`).
+At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, a page with the outcome as its title ("Not finished", if the run was stopped or crashed), next to [the commit and the machine](#what-it-ran-on) (`run.json`), k6's own numbers (`k6.json`), its log (`k6.log`), which has a line for each request that got no answer, and [everything that Prometheus measured](#what-prometheus-measured-kept) (`metrics.jsonl.gz`).
 
 **When the command fails, its error says why:** `the lab broke its promises`, `there is nothing to judge`, `nobody can say`, or `the measurement failed, not the lab`. The first three are [the verdict's](#did-the-lab-keep-its-promises). A failed request doesn't have to break a promise: that is what an error budget is for.
+
+In a GitHub workflow, the page also appears on the page of the workflow's run, and the error stands there as an annotation. So nobody has to open a log or download a file to know how it went.
 
 The measurement failed, and the run says nothing about the lab, if:
 
@@ -113,13 +115,13 @@ On a good day, both sides agree to the last request. **A gap is a result, and do
 | --- | --- | --- |
 | kept | The burn rate is under 0.1. | succeeds |
 | **BROKEN** | It is 0.1 or more. | fails |
-| too short to say | There were so few requests that a single unlucky one would break the promise, and none at all proves nothing. Ten bad ones are no bad luck: then it is broken, however short the run. | succeeds |
+| too short to say | There were so few requests that a single unlucky one would break the promise, and none at all proves nothing. Ten bad ones are no bad luck: then it is broken, however short the run. | succeeds, and warns |
 | **NO DATA** | There was nothing to judge: no request, no order, or, for latency, nothing but errors. | fails |
 | **missing** | It couldn't be counted, as when the database is gone at the end of the run. The reason is below the table. The other promises are judged all the same. | fails |
 
 With a target of 99.5%, one bad request in 2,000 makes a burn rate of 0.1. With 99%, it is one in 1,000. So how long a run has to be depends on how busy the journey is. `MINUTES=2` is enough to judge how fast `browse` is, and from `MINUTES=18` on, there is a verdict on every SLO. The table says it for each.
 
-- **The first minute isn't judged.** Nothing is warm yet then: the first order of one trial took 407 ms. The tables above the verdict have the whole run. `MINUTES=1` has no verdict. If you break something on purpose, do it after the first minute.
+- **The first minute isn't judged.** Nothing is warm yet then: the first order of one trial took 407 ms. The tables above the verdict have the whole run. `MINUTES=1` has no verdict, and the command warns of that. If you break something on purpose, do it after the first minute.
 - **Orders are judged later.** Whether an order was completed in time is known 40 seconds after it was placed. So the command waits for up to 50 seconds before it prints this table.
 - **Both sides count for availability, and the worse one decides.** A gateway that is gone counts no failures. So the users' count has a say too, and more is bad in it than in the SLOs' alerts: every request without an answer. The gateway writes some of those down as "the user left" (its code 499), and the SLO takes that for good, since people do close their tabs. In this run, nobody does: k6 leaves only after 20 seconds of waiting.
 - **Only the gateway counts for latency.** k6 shares your machine with everything else on it, and a busy moment there would look like a slow lab. The price: the gateway's clock starts when a request reaches it. In the run above, four in ten answers were late for the users, and none for the gateway. So where the gap "in time" is bold, the page says below the verdict that it isn't in there.
