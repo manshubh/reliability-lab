@@ -173,10 +173,25 @@ make down && make up && make budget
 
 ### On GitHub's runners
 
-The workflow [`smoke`](../.github/workflows/smoke.yml), started by hand from the Actions tab, does all of it on two fresh runners, one x64 and one arm64: `make up`, `make smoke`, `make budget`, and `make down` at the end. The summary appears on the run's page, a missed target as a warning, and each runner's `evidence/` folder is kept as an artifact, whether the run passed or failed. To try again after a failure, start a new run, or re-run only the failed jobs: "Re-run all jobs" makes GitHub delete the artifacts of the attempt before. A runner starts with empty image caches, so it downloads every image. Two runs never get quite the same machine, so compare several before you trust a difference.
+Two workflows make the lab on fresh runners of GitHub's, half of them x64 and half arm64, and delete it at the end. Both are started by hand from the Actions tab:
+
+| Workflow | It asks | Labs, side by side | Each runs | Takes about |
+| --- | --- | ---: | --- | ---: |
+| [`smoke`](../.github/workflows/smoke.yml) | Does the lab work, and what does it cost? | 2 | `make up`, `make smoke`, `make budget` | 15 minutes |
+| [`baseline`](../.github/workflows/baseline.yml) | Does it keep its promises? | 10 | `make up`, `make smoke`, `make baseline` | 45 minutes |
+
+`baseline` starts ten because a single good run is an anecdote: a runner is a different machine each time. Ten show how far apart the numbers lie. How long the traffic lasts is asked at the start: 30 minutes, unless you say otherwise.
+
+- **Each lab's page is on the run's page,** so nothing has to be downloaded to read ten verdicts. A missed target of `smoke`, or a broken promise of `baseline`, is a warning there.
+- **A broken promise leaves its job green.** It is what these runs are there to find. A red job is one that measured less than it should: the lab couldn't be made, the traffic wasn't sent as planned, or something couldn't be counted. Green means "kept" only without a warning. With one, a promise was broken, or the traffic was too short to judge them all, as it is under 18 minutes. The other nine labs go on in any case.
+- **Each lab's `evidence/` folder is kept as an artifact,** whether its job passed or failed. After 90 days, GitHub deletes the artifacts, and the run with its pages. The folder explains itself without them.
+- **To try again after a failure,** start a new run, or re-run only the failed jobs. "Re-run all jobs" makes GitHub delete the artifacts of the attempt before.
+- **Every image is downloaded,** as a runner starts with empty image caches.
+
+Two runs never get quite the same machine, so compare several before you trust a difference.
 
 ### When a run fails
 
 `make snapshot` saves what the lab looks like into `evidence/<run>/snapshot/`: its nodes, pods and events, the description and the logs of every pod that isn't healthy, the logs of the services and the gateway in any case, the containers, the disk and the memory of the machine, the errors of the image caches, such as a registry's rate limit, and the steps of the last `make up`, down to the one it died in. It works on a lab in any state, half-built or not there at all, and never saves a Secret.
 
-`make rehearse` does what the workflow does, on this machine: **it deletes the running lab**, then makes a new one, checks it and measures it, up to the first failure. Whatever happened, it then takes a snapshot, deletes the lab, and says which stage failed. The image caches keep their contents.
+`make rehearse` does what `smoke` does, on this machine, and `make rehearse-baseline` what `baseline` does with one of its ten labs. **Both delete the running lab**, then make a new one, check it and measure it, up to the first failure. Then, also after a failure, they take a snapshot, delete the lab, and say which stage failed. Ctrl-C ends all of it at once: there is no snapshot, and the lab stays as it is, for you to look at, or for `make down`. The image caches keep their contents. `make rehearse-baseline MINUTES=2` tries it out with less traffic. `make test` fails when a workflow and its rehearsal no longer run the same stages.

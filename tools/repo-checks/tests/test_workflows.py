@@ -3,9 +3,11 @@ from pathlib import Path
 import pytest
 
 from repo_checks.cli import main
-from repo_checks.workflows import check_workflow, is_make_call
+from repo_checks.workflows import check_rehearsals, check_workflow, is_make_call
 
 FIXTURES = Path(__file__).parent / "fixtures"
+# Any will do for a workflow that makes no lab.
+MAKEFILE = f"--makefile={__file__}"
 
 
 @pytest.mark.parametrize(
@@ -67,12 +69,94 @@ def test_violation_message_names_the_file_job_and_step() -> None:
 
 
 def test_cli_exit_codes(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["workflows", str(FIXTURES / "good.yml")]) == 0
-    assert main(["workflows", str(FIXTURES / "bad-shell.yml")]) == 1
+    assert main(["workflows", MAKEFILE, str(FIXTURES / "good.yml")]) == 0
+    assert main(["workflows", MAKEFILE, str(FIXTURES / "bad-shell.yml")]) == 1
     assert "a run step must be a single make target" in capsys.readouterr().err
 
 
 def test_cli_rejects_a_missing_path() -> None:
     with pytest.raises(SystemExit) as excinfo:
-        main(["workflows", "does-not-exist"])
+        main(["workflows", MAKEFILE, "does-not-exist"])
     assert excinfo.value.code == 2
+
+
+LAB = (FIXTURES / "lab.yml").read_text()
+TWIN = """\
+rehearse-it: | require-tools ## Do the same here
+\t@ON_BROKEN=warn platform/rehearse.sh up smoke baseline
+"""
+
+
+def compared(tmp_path: Path, workflow: str, makefile: str, name: str = "it.yml") -> list[str]:
+    (tmp_path / name).write_text(workflow)
+    (tmp_path / "Makefile").write_text(makefile)
+    return list(check_rehearsals([tmp_path / name], tmp_path / "Makefile"))
+
+
+def test_a_lab_and_its_rehearsal_do_the_same(tmp_path: Path) -> None:
+    assert compared(tmp_path, LAB, TWIN) == []
+    # The one of the smoke workflow has no name of its own.
+    assert compared(tmp_path, LAB, TWIN.replace("rehearse-it", "rehearse"), "smoke.yml") == []
+
+
+@pytest.mark.parametrize(
+    ("in_workflow", "instead"),
+    [
+        ("      - run: make smoke\n", ""),
+        ("      - run: make smoke\n", "      - run: make smoke\n      - run: make budget\n"),
+        ("make up\n      - run: make smoke\n", "make smoke\n      - run: make up\n"),
+        # Then it makes no lab, but the rehearsal still does.
+        ("      - run: make up\n", ""),
+        ("          ON_BROKEN: warn\n", ""),
+        ("ON_BROKEN: warn", "ON_BROKEN: fail"),
+        ("make snapshot", "make alert-test"),
+        ("      - run: make down\n        if: always()\n", ""),
+    ],
+)
+def test_a_workflow_that_changed_alone_is_reported(
+    in_workflow: str, instead: str, tmp_path: Path
+) -> None:
+    assert in_workflow in LAB
+    [problem] = compared(tmp_path, LAB.replace(in_workflow, instead), TWIN)
+    assert problem.startswith("make rehearse-it runs: make tools, make up, make smoke, make base")
+    assert ". But its workflow runs: make tools, " in problem
+
+
+@pytest.mark.parametrize(
+    ("in_makefile", "instead"),
+    [
+        (" smoke", ""),
+        ("up smoke baseline", "up baseline smoke"),
+        ("baseline\n", "baseline budget\n"),
+        ("ON_BROKEN=warn ", ""),
+    ],
+)
+def test_a_rehearsal_that_changed_alone_is_reported(
+    in_makefile: str, instead: str, tmp_path: Path
+) -> None:
+    assert in_makefile in TWIN
+    [problem] = compared(tmp_path, LAB, TWIN.replace(in_makefile, instead))
+    assert problem.endswith("make smoke, make baseline, make snapshot, make down, ON_BROKEN=warn")
+
+
+def test_a_lab_that_only_one_of_the_two_knows_is_reported(tmp_path: Path) -> None:
+    [in_makefile, in_workflow] = compared(tmp_path, LAB, TWIN, "other.yml")
+    assert "make rehearse-it runs: make tools, make up," in in_makefile
+    assert in_makefile.endswith("But its workflow runs: nothing")
+    assert "make rehearse-other runs: nothing. But its workflow runs: make tools" in in_workflow
+
+
+def test_a_workflow_without_a_lab_needs_no_rehearsal(tmp_path: Path) -> None:
+    assert compared(tmp_path, LAB.replace("make up", "make pr"), "") == []
+
+
+def test_the_cli_reports_it_too(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "it.yml").write_text(LAB)
+    (tmp_path / "Makefile").write_text("")
+    makefile = f"--makefile={tmp_path / 'Makefile'}"
+    assert main(["workflows", makefile, str(tmp_path / "it.yml")]) == 1
+    assert "make rehearse-it runs: nothing" in capsys.readouterr().err
+    # An empty folder isn't in order either.
+    (tmp_path / "empty").mkdir()
+    assert main(["workflows", makefile, str(tmp_path / "empty")]) == 1
+    assert capsys.readouterr().err == "there is no workflow to check\n"

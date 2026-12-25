@@ -10,6 +10,10 @@ A step may pass plain ``VAR=value`` arguments to make. Values that come from
 GitHub (matrix entries, inputs) go in the step's ``env:`` instead, because make
 reads environment variables and because ``${{ }}`` inside a shell command is a
 code-injection risk.
+
+A workflow that makes a lab has a rehearsal, a make target that does the same on a
+laptop. The Makefile lists its stages once more, and two lists drift apart. So
+the second check here compares them.
 """
 
 import re
@@ -68,6 +72,41 @@ def check_workflow(path: Path) -> Iterator[Violation]:
             command = step.get("run")
             if command is not None and not is_make_call(str(command)):
                 yield Violation(path, job_id, _step_label(index, step), str(command).strip())
+
+
+def check_rehearsals(files: list[Path], makefile: Path) -> Iterator[str]:
+    """Yield each lab for which a workflow and its rehearsal don't do the same.
+
+    A lab is known by either of the two, so that neither can go unnoticed.
+    """
+    here, there = {}, {}
+    rule = r"^(rehearse[a-z-]*):.*\n\t@(.*)platform/rehearse\.sh (.+)$"
+    for target, settings, stages in re.findall(rule, makefile.read_text(), re.MULTILINE):
+        # Its first target makes sure of the tools, and the script always ends this way.
+        listed = ["tools", *stages.split(), "snapshot", "down"]
+        here[target] = [*(f"make {stage}" for stage in listed), *settings.split()]
+    for file in files:
+        target = "rehearse" if file.stem == "smoke" else f"rehearse-{file.stem}"
+        steps = _runs(file)
+        if "make up" in steps or target in here:
+            there[target] = steps
+    for target in sorted(here.keys() | there.keys()):
+        rehearsal, workflow = (", ".join(done.get(target, ["nothing"])) for done in (here, there))
+        if rehearsal != workflow:
+            yield f"make {target} runs: {rehearsal}. But its workflow runs: {workflow}"
+
+
+def _runs(file: Path) -> list[str]:
+    """What a workflow runs, step by step, and the settings that it gives them."""
+    document = yaml.safe_load(file.read_text())
+    jobs = list(document["jobs"].values())
+    steps = [step for job in jobs for step in job.get("steps", [])]
+    runs = [str(step["run"]).strip() for step in steps if "run" in step]
+    for part in (document, *jobs, *steps):
+        # What GitHub fills in, such as the run's number, is different here.
+        given = {name: str(value) for name, value in part.get("env", {}).items()}
+        runs += [f"{name}={value}" for name, value in given.items() if "${{" not in value]
+    return runs
 
 
 def workflow_files(paths: list[Path]) -> list[Path]:

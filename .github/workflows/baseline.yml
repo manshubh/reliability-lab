@@ -1,0 +1,79 @@
+# Does the lab keep its promises on GitHub's runners? Started by hand: ten labs
+# side by side, each built from nothing, sent the baseline traffic, judged, and
+# deleted again. One good run is an anecdote. Ten show the spread.
+# `make rehearse-baseline` does the same with one lab on a laptop.
+name: baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        # The limit of the step below can't follow this number: GitHub's
+        # expressions can't add.
+        description: How long each lab gets traffic, in minutes. At most 40, as the step is stopped after 45
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+# No concurrency group: two runs at once are welcome, but fill all 20 places
+# that a free account has for jobs. A pull request's check then waits.
+
+jobs:
+  lab:
+    name: baseline ${{ matrix.lab }} on ${{ matrix.arch }}
+    strategy:
+      # A lab that couldn't be set up says nothing about the other nine.
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        lab: [1, 2, 3, 4, 5]
+        # Adds the runner to each lab of that architecture.
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Longer than all the steps' own limits together, so that a step that hangs
+    # can't cost the evidence (see smoke.yml).
+    timeout-minutes: 115
+    env:
+      # Every target's files go in one folder, evidence/<this>/. The artifact is
+      # named after it too, and two with the same name would fail.
+      LAB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}-${{ matrix.lab }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: 2026.9.1
+      - run: make tools
+        timeout-minutes: 5
+      - run: make up
+        timeout-minutes: 25
+      - run: make smoke
+        timeout-minutes: 10
+      - run: make baseline
+        timeout-minutes: 45
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          # A broken promise is what these runs are there to find, so it leaves
+          # the job green, with a warning on the run's page. Red is a run that
+          # failed, and has to be started again.
+          ON_BROKEN: warn
+      - run: make snapshot
+        if: always()
+        timeout-minutes: 5
+      # Before the lab is deleted (see smoke.yml).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: evidence-${{ env.LAB_RUN_ID }}
+          path: evidence/
+      - run: make down
+        if: always()
+        timeout-minutes: 5

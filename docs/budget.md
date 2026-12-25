@@ -24,7 +24,7 @@ Three runs of the [`smoke`](../.github/workflows/smoke.yml) workflow, six labs, 
 
 A whole job, from the checkout to the deleted lab, took 14 to 17 minutes. Six of those are `make budget`, which has to watch the lab for a while.
 
-GitHub deletes a run's artifacts after 90 days, here on 24 March 2027. That is why the numbers are on this page and not only behind the links.
+GitHub deletes a run after 90 days, with its pages and its artifacts, here on 24 March 2027. The links end then, which is why the numbers are on this page and not only behind them.
 
 ## On a laptop
 

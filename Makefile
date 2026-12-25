@@ -192,9 +192,10 @@ test-slos:
 test-python:
 	$(PY) pytest
 
-# Workflows may only call make targets: that is what keeps `make pr` honest.
+# Workflows may only call make targets: that is what keeps `make pr` honest. And
+# one that makes a lab runs the same stages as its rehearsal here.
 test-workflows:
-	$(PY) repo-checks workflows ../.github/workflows
+	$(PY) repo-checks workflows ../.github/workflows --makefile ../Makefile
 
 # The committed dashboards must be the ones the code generates, with the limits
 # in the SLO files: those are what gets edited, the JSON is what gets reviewed
@@ -296,10 +297,18 @@ budget: | require-tools ## Watch the lab at rest for 5 minutes, then write down 
 snapshot: ## Save the lab's state, to find out later why a run failed (evidence/<run>/snapshot/)
 	@platform/snapshot.sh "$(STEPS_FILE)"
 
-# The tools are checked before anything is deleted.
-.PHONY: rehearse
+# The tools are checked before anything is deleted, and so is MINUTES: the
+# traffic's own tool would refuse it only with a new lab in place.
+.PHONY: require-minutes
+require-minutes:
+	@case "$$MINUTES" in "" | 0* | *[!0-9]*) echo "error: MINUTES must be a whole number above 0, got '$$MINUTES'" >&2; exit 1 ;; esac
+
+.PHONY: rehearse rehearse-baseline
 rehearse: | require-tools require-helm-diff ## Delete the running lab, then do what the smoke workflow does: up, smoke, budget, snapshot, down
-	@platform/rehearse.sh
+	@platform/rehearse.sh up smoke budget
+
+rehearse-baseline: | require-tools require-helm-diff require-minutes ## Delete the running lab, then do what each of the baseline workflow's ten labs does: up, smoke, baseline (MINUTES=), snapshot, down
+	@ON_BROKEN=warn platform/rehearse.sh up smoke baseline
 
 ##@ Game day
 

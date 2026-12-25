@@ -1,0 +1,18 @@
+# A workflow that makes a lab. Its rehearsal is in test_workflows.py.
+jobs:
+  lab:
+    env:
+      LAB_RUN_ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: make tools
+      - run: make up
+      - run: make smoke
+      - run: make baseline
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          ON_BROKEN: warn
+      - run: make snapshot
+        if: always()
+      - run: make down
+        if: always()

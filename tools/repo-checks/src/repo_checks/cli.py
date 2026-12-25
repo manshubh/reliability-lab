@@ -6,7 +6,7 @@ from pathlib import Path
 
 from repo_checks import runbooks
 from repo_checks.images import images, is_pinned
-from repo_checks.workflows import check_workflow, workflow_files
+from repo_checks.workflows import check_rehearsals, check_workflow, workflow_files
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,7 +16,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     workflows = commands.add_parser(
-        "workflows", help="check that every workflow run step is a single make target"
+        "workflows",
+        help="check that every workflow run step is a single make target, and that a workflow "
+        "which makes a lab does the same as its rehearsal",
     )
     workflows.add_argument(
         "paths",
@@ -24,6 +26,13 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=[Path(".github/workflows")],
         help="workflow files or folders (default: .github/workflows)",
+    )
+    workflows.add_argument(
+        "--makefile",
+        metavar="FILE",
+        type=Path,
+        required=True,
+        help="where the rehearsals are",
     )
 
     images_command = commands.add_parser(
@@ -60,17 +69,23 @@ def main(argv: list[str] | None = None) -> int:
         return _images(args.paths)
     if args.command == "runbooks":
         return _runbooks(args.repository, args.paths)
-    return _workflows(args.paths)
+    return _workflows(args.paths, args.makefile)
 
 
-def _workflows(paths: list[Path]) -> int:
+def _workflows(paths: list[Path], makefile: Path) -> int:
     files = workflow_files(paths)
-    violations = [v for f in files for v in check_workflow(f)]
+    violations = [str(v) for f in files for v in check_workflow(f)]
+    violations += check_rehearsals(files, makefile)
+    if not files:
+        violations.append("there is no workflow to check")
     for violation in violations:
         print(violation, file=sys.stderr)
     if violations:
         return 1
-    print(f"workflows: {len(files)} file(s) checked, every run step is a single make target")
+    print(
+        f"workflows: {len(files)} file(s) checked, every run step is a single make target, and "
+        "every lab has its rehearsal"
+    )
     return 0
 
 
