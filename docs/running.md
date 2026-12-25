@@ -69,7 +69,7 @@ make baseline MINUTES=1    # to try it out
 - **Patient.** k6 waits 20 s for an answer, longer than the gateway waits for a service (15 s), so a request that hangs is counted as failed on both sides. 800 requests can then be waiting at once, and each needs a virtual user of its own. So k6 makes 840 before it starts, each with its own connection to the gateway.
 - **Watched while it runs.** Every 5 seconds, k6 sends what it has measured to Prometheus (see [Metrics](observability.md#metrics)). If Prometheus is away, k6 goes on sending traffic all the same.
 
-At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`) and its log (`k6.log`), which has a line for each request that got no answer.
+At the end it prints how many requests of each journey were planned, sent and failed, and how long those that worked took: the median (p50), the p99 and the slowest. A second table compares [what the users saw with what the gateway saw](#what-the-users-saw-and-what-the-gateway-saw), and a third says [whether the lab kept its promises](#did-the-lab-keep-its-promises). All of it is kept in `evidence/<run>/baseline/summary.md`, next to k6's own numbers (`k6.json`), its log (`k6.log`), which has a line for each request that got no answer, and [everything that Prometheus measured](#what-prometheus-measured-kept) (`metrics.jsonl.gz`).
 
 **When the command fails, its error says why:** `the lab broke its promises`, `there is nothing to judge`, `nobody can say`, or `the measurement failed, not the lab`. The first three are [the verdict's](#did-the-lab-keep-its-promises). A failed request doesn't have to break a promise: that is what an error budget is for.
 
@@ -81,6 +81,8 @@ The measurement failed, and the run says nothing about the lab, if:
 - k6 didn't get to the end: it was stopped (Ctrl-C), it died, or one of the 20 orders to view wasn't accepted.
 
 It also failed if nobody can say what the gateway saw: Prometheus doesn't answer, couldn't read one of the gateway's pods just before or just after the run, or lost its data, because its own pod was replaced. The first table is kept, as it is right all the same. Whether Prometheus answers is checked before the run too, not only after half an hour. In all these cases, there is no verdict on the lab.
+
+If what Prometheus measured can't be saved, the command fails too, and says so. The verdict stands.
 
 ### What the users saw, and what the gateway saw
 
@@ -121,6 +123,21 @@ With a target of 99.5%, one bad request in 2,000 makes a burn rate of 0.1. With 
 - **Orders are judged later.** Whether an order was completed in time is known 40 seconds after it was placed. So the command waits for up to 50 seconds before it prints this table.
 - **Both sides count for availability, and the worse one decides.** A gateway that is gone counts no failures. So the users' count has a say too, and more is bad in it than in the alerts: every request without an answer. The gateway writes some of those down as "the user left" (its code 499), and the SLO takes that for good, since people do close their tabs. In this run, nobody does: k6 leaves only after 20 seconds of waiting.
 - **Only the gateway counts for latency.** k6 shares your machine with everything else on it, and a busy moment there would look like a slow lab. The price: the gateway's clock starts when a request reaches it. In the run above, four in ten answers were late for the users, and none for the gateway. So where the gap "in time" is bold, the page says below the verdict that it isn't in there.
+
+### What Prometheus measured, kept
+
+Prometheus's data goes with its pod. And next month, you may have a question that nobody has today. So at the end of a run, whatever came out of it, every sample is saved in `metrics.jsonl.gz`: all metrics of the namespaces `app` and `gateway`, k6's, the SLOs' rules and alerts, and the CPU, the memory and the state of the nodes. Only a run that was stopped has none. For 30 minutes, that made 2.8 million samples in 8,122 series, and a file of 6.3 MB.
+
+To ask it something, open it in a Prometheus of its own, which needs no lab:
+
+```sh
+make open-baseline RUN=evidence/<run>
+```
+
+It prints a link that shows the time of the run. If you go there yourself, choose that time in the graph: "now" is empty. Ctrl-C ends it.
+
+- **The file is plain.** `gunzip -c metrics.jsonl.gz` prints a line of JSON for each series: its labels, and its samples, as Prometheus had them.
+- **What ended shows for up to 15 seconds more.** When a pod or an alert goes, Prometheus puts a mark at the end of its series, and doesn't give that mark away. Without it, a query takes the last value that it finds. By default, it looks back 5 minutes for one. Everything in the lab is read every 5 seconds, so here it looks back 15.
 
 ## What the lab costs to run
 

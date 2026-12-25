@@ -1,34 +1,48 @@
-"""Command line entry point: ``load SCRIPT DIR --minutes N --slos DIR``."""
+"""Command line entry point: ``load run`` and ``load open``."""
 
 import argparse
 import signal
 import sys
+import urllib.parse
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lab_load import compare, counts, gateway, k6, lab, results, verdict
+from lab_load import compare, counts, gateway, k6, lab, recording, results, verdict
 from lab_load.prometheus import Prometheus
 from lab_load.results import Run
 from lab_load.verdict import Missing, Verdict
 from lab_slos.files import Freshness, Latency, Slo, SloError, load
 
+RECORDING = "metrics.jsonl.gz"
+
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="load",
-        description="Send a k6 script's traffic to the lab, compare what the users saw with what "
-        "the gateway counted, and judge the lab by its SLOs.",
+    parser = argparse.ArgumentParser(prog="load", description="The lab under load.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser(
+        "run",
+        help="send a k6 script's traffic to the lab, compare what the users saw with what the "
+        "gateway counted, judge the lab by its SLOs, and keep what Prometheus measured",
     )
-    parser.add_argument("script", metavar="SCRIPT", type=Path, help="the k6 script")
-    parser.add_argument("directory", metavar="DIR", type=Path, help="where the run's files go")
-    parser.add_argument("--minutes", metavar="N", required=True, help="how long to send traffic")
-    parser.add_argument("--slos", metavar="DIR", type=Path, required=True, help="the SLO files")
+    run.add_argument("script", metavar="SCRIPT", type=Path, help="the k6 script")
+    run.add_argument("directory", metavar="DIR", type=Path, help="where the run's files go")
+    run.add_argument("--minutes", metavar="N", required=True, help="how long to send traffic")
+    run.add_argument("--slos", metavar="DIR", type=Path, required=True, help="the SLO files")
+    show = commands.add_parser("open", help="run a Prometheus that has what one kept from a run")
+    show.add_argument("directory", metavar="DIR", type=Path, help="where that run's files are")
     args = parser.parse_args(argv)
     # Without this, a SIGTERM would end this process at once, and leave k6
-    # sending. As an exception, it stops k6 on its way out, as Ctrl-C does.
+    # sending. As an exception, it stops k6 on its way out, as Ctrl-C does. So
+    # does a terminal that is closed (SIGHUP), but not one that nohup is for.
     signal.signal(signal.SIGTERM, _stop)
+    if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, _stop)
     try:
-        measure(args.script, args.directory, whole_minutes(args.minutes), args.slos)
+        if args.command == "open":
+            show_recording(args.directory)
+        else:
+            measure(args.script, args.directory, whole_minutes(args.minutes), args.slos)
     except lab.LoadError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -42,6 +56,7 @@ def _stop(*_: object) -> None:
     # Only once. uv passes a SIGTERM on, so when both are told to stop, this
     # gets two. The second would cut the clean-up short, and leave k6 sending.
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
     sys.exit("error: stopped before the end")
 
 
@@ -72,8 +87,9 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
     prometheus.check()
     directory.mkdir(parents=True, exist_ok=True)
     page = directory / "summary.md"
-    # If this run fails, an earlier one's page must not pass for its result.
+    # If this run fails, an earlier one's files must not pass for its result.
     page.unlink(missing_ok=True)
+    (directory / RECORDING).unlink(missing_ok=True)
     print(f"Sending {script.stem} traffic to {address} for {minutes} min", flush=True)
     run = results.read(k6.run(script, address, prometheus.address, limits_ms, minutes, directory))
     # Each part is told as soon as it is known: whatever happens to the gateway's
@@ -105,11 +121,22 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
             judged += "\n\n" + compare.SLOWER.format(", ".join(slower))
     _tell(page, f"Did the lab keep its promises?\n\n{judged}")
 
+    # Whatever came out, above all when it was bad.
+    try:
+        size = recording.save(prometheus, directory / RECORDING, since=run.prepared)
+        _tell(
+            page,
+            f"What Prometheus measured is in `{RECORDING}`: {size}. Opened, it shows whatever "
+            f"ended, such as a pod or an alert, for up to {recording.AFTERLIFE_SECONDS} s more.",
+        )
+    except lab.LoadError as error:
+        _tell(page, f"**What Prometheus measured isn't kept.** {error}")
+        failures.append("the recording is missing")
     print(f"\nWritten to {directory.resolve()}", flush=True)
+    if why := verdict.failure(verdicts):
+        raise lab.LoadError("; ".join([why, *failures]))
     if failures:
         raise lab.LoadError(f"the measurement failed, not the lab: {', and '.join(failures)}")
-    if why := verdict.failure(verdicts):
-        raise lab.LoadError(why)
 
 
 def judge(prometheus: Prometheus, slo: Slo, run: Run) -> Verdict | Missing:
@@ -132,6 +159,30 @@ def _a_minute(run: Run, minutes: int) -> dict[str, int]:
     planned = {journey.name: journey.planned // minutes for journey in run.journeys}
     # Nobody asks for this one: each order that is placed makes one to process.
     return {**planned, "process-order": planned["place-order"]}
+
+
+def show_recording(directory: Path) -> None:
+    summary = directory / "k6.json"
+    if not summary.is_file():
+        raise lab.LoadError(f"there is no run in {directory}: it has no {summary.name}")
+    if not (directory / RECORDING).is_file():
+        raise lab.LoadError(f"the run in {directory} has no recording ({RECORDING})")
+    run = results.read(summary)
+    # Prometheus shows the last hour, in which nothing happened. This is the run.
+    shown = {
+        "g0.expr": "slo:bad_ratio:rate2m",
+        "g0.tab": "graph",
+        "g0.range_input": f"{run.ended - run.prepared:.0f}s",
+        "g0.end_input": f"{datetime.fromtimestamp(run.ended, UTC):%Y-%m-%d %H:%M:%S}",
+    }
+    with recording.opened(directory / RECORDING) as prometheus:
+        print(
+            f"The run from {_utc(run.started)} to {_utc(run.ended)}, until Ctrl-C:\n"
+            f"http://{prometheus.address}/query?{urllib.parse.urlencode(shown)}",
+            flush=True,
+        )
+        with suppress(KeyboardInterrupt):
+            signal.pause()
 
 
 def _tell(page: Path, text: str) -> None:

@@ -23,10 +23,13 @@ class Api(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         url = urllib.parse.urlsplit(self.path)
         type(self).asked = urllib.parse.parse_qs(url.query)
-        assert url.path == "/api/v1/query"
+        answers = {
+            "/api/v1/query": {"result": self.result},
+            "/api/v1/label/__name__/values": self.result,
+        }
         self.send_response(self.status)
         self.end_headers()
-        self.wfile.write(json.dumps({"data": {"result": self.result}}).encode())
+        self.wfile.write(json.dumps({"data": answers[url.path]}).encode())
 
     def log_message(self, *_: object) -> None:
         pass
@@ -61,8 +64,18 @@ def test_a_query_reaches_it_unchanged(
     monkeypatch.setattr(Api, "result", stored)
     selector = 'requests_total{journey="browse",code=~"5.."}'
     # A day up to then: 1798207194 is a day after 1798120794.
+    everything_since = {"query": [f"{selector}[1d]"], "time": ["1798207193.990"]}
     assert prometheus.samples(selector, since=1798120793.99) == [[(1.5, 2.0), (6.5, 3.0)]]
-    assert Api.asked == {"query": [f"{selector}[1d]"], "time": ["1798207193.990"]}
+    assert Api.asked == everything_since
+    # As it came, for the recording.
+    assert prometheus.series(selector, since=1798120793.99) == stored
+    assert Api.asked == everything_since
+
+
+def test_the_names_of_the_metrics(prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Api, "result", ["served_total", "vus"])
+    assert prometheus.names('{job="k6"}', since=1798120793.99) == ["served_total", "vus"]
+    assert Api.asked == {"match[]": ['{job="k6"}'], "start": ["1798120793.990"]}
 
 
 def test_the_latest_values(prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch) -> None:

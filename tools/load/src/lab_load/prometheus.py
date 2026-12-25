@@ -4,7 +4,7 @@ import http.client
 import json
 import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from lab_load.lab import LoadError
@@ -42,12 +42,25 @@ class Prometheus:
 
     def samples(self, selector: str, since: float) -> list[Samples]:
         """Everything stored after `since` for each series that selector matches."""
+        return [
+            [(at, float(value)) for at, value in series["values"]]
+            for series in self.series(selector, since)
+        ]
+
+    def series(self, selector: str, since: float) -> Any:
+        """The same as Prometheus gives it: with each series's labels, and the values as text."""
         # A day of samples, up to a day from then: no run is that long.
-        answer = self._ask(f"{selector}[1d]", time=f"{since + _DAY_SECONDS:.3f}")
-        return [[(at, float(value)) for at, value in series["values"]] for series in answer]
+        return self._ask(f"{selector}[1d]", time=f"{since + _DAY_SECONDS:.3f}")
+
+    def names(self, selector: str, since: float) -> Any:
+        """The names of the metrics that have a series which selector matches."""
+        return self._get("label/__name__/values", {"match[]": selector, "start": f"{since:.3f}"})
 
     def _ask(self, query: str, **settings: str) -> Any:
-        path = "/api/v1/query?" + urllib.parse.urlencode({"query": query, **settings})
+        return self._get("query", {"query": query, **settings})["result"]
+
+    def _get(self, what: str, parameters: Mapping[str, str]) -> Any:
+        path = f"/api/v1/{what}?{urllib.parse.urlencode(parameters)}"
         # Not urllib.request, which would ask a proxy if one is set up.
         connection = http.client.HTTPConnection(self.address, timeout=10)
         try:
@@ -66,7 +79,7 @@ class Prometheus:
                 f"Prometheus answers {response.status} on {self.address}: "
                 f"{body.decode(errors='replace')[:200]}"
             )
-        return json.loads(body)["data"]["result"]
+        return json.loads(body)["data"]
 
 
 def wait_until(read: Callable[[], bool], problem: str, due_in: float = 0) -> None:

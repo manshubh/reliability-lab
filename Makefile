@@ -308,7 +308,14 @@ rehearse: | require-tools require-helm-diff ## Delete the running lab, then do w
 MINUTES ?= 30
 .PHONY: baseline
 baseline: | require-tools ## Send the lab the same traffic every time, for 30 minutes or MINUTES=, and say whether it kept its promises (evidence/<run>/baseline/)
-	@cd tools && exec uv run --locked load "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$(MINUTES)" --slos "$(CURDIR)/reliability/slos"
+	@cd tools && exec uv run --locked load run "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$(MINUTES)" --slos "$(CURDIR)/reliability/slos"
+
+# exec, so that a stop signal ends the Prometheus it runs, too.
+RUN ?=
+.PHONY: open-baseline
+open-baseline: | require-tools ## Open what Prometheus measured during a baseline run, in a Prometheus of its own (RUN=evidence/<run>)
+	@if [ -z "$(RUN)" ]; then echo "Say which run: make open-baseline RUN=evidence/<run>" >&2; exit 1; fi
+	@cd tools && exec uv run --locked load open "$(abspath $(RUN))/baseline"
 
 plan: ## Write plan.json: the experiment groups to run
 gameday: ## Run experiments on the current cluster (GROUP=, EXP=, VARIANT=)

@@ -1,5 +1,6 @@
 """What a person sees, and the exit code that a script sees."""
 
+import gzip
 import json
 import os
 import signal
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from lab_load import counts, gateway, k6, lab
+from lab_load import counts, gateway, k6, lab, recording
 from lab_load.cli import main
 from lab_load.compare import AGREED
 from lab_load.prometheus import Prometheus
@@ -27,15 +28,19 @@ COUNTED = {
 
 
 def load(directory: Path, minutes: str = "2") -> int:
-    return main(["baseline.js", str(directory), f"--minutes={minutes}", f"--slos={SLOS}"])
+    return main(["run", "baseline.js", str(directory), f"--minutes={minutes}", f"--slos={SLOS}"])
 
 
 @pytest.fixture(autouse=True)
-def sigterm() -> Iterator[None]:
-    """Puts back what a SIGTERM does to the tests themselves, which main changes."""
-    before = signal.getsignal(signal.SIGTERM)
+def signals() -> Iterator[None]:
+    """Puts back what the two signals do to the tests themselves, which main changes."""
+    before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)}
+    # The tests may run under nohup. And if main didn't take this one, it would
+    # end them all. As a Ctrl-C, it only fails the test.
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
     yield
-    signal.signal(signal.SIGTERM, before)
+    for number, handler in before.items():
+        signal.signal(number, handler)
 
 
 @pytest.mark.parametrize("minutes", ["0", "abc", "-1", "1.5", ""])
@@ -51,7 +56,7 @@ def test_minutes_must_be_a_whole_number_above_0(
 
 def test_slo_files_that_cannot_be_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "browse-latency.yaml").write_text("name: browse-latency\n")
-    assert main(["baseline.js", str(tmp_path), "--minutes=1", f"--slos={tmp_path}"]) == 1
+    assert main(["run", "baseline.js", str(tmp_path), "--minutes=1", f"--slos={tmp_path}"]) == 1
     assert "browse-latency.yaml: journey is missing" in capsys.readouterr().err
 
 
@@ -66,6 +71,13 @@ def count(monkeypatch: pytest.MonkeyPatch, bad: int, every: int) -> None:
     monkeypatch.setattr(counts, "counts", lambda *_: [Count("gateway", bad, every)])
 
 
+def save(prometheus: Prometheus, file: Path, since: float) -> str:
+    # From the pause before the start on.
+    assert since == RECORDED["preparedAt"]
+    file.write_bytes(b"recorded")
+    return "4,812 series"
+
+
 @pytest.fixture
 def running_lab(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lab, "gateway", lambda: "127.0.0.1:8080")
@@ -73,6 +85,7 @@ def running_lab(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Prometheus, "check", lambda _: None)
     monkeypatch.setattr(gateway, "seen", seen)
     monkeypatch.setattr(counts, "wait_for_the_last_orders", lambda *_: None)
+    monkeypatch.setattr(recording, "save", save)
     # A healthy lab, and enough traffic for every SLO.
     count(monkeypatch, 0, 10_000)
 
@@ -112,6 +125,8 @@ def test_a_valid_run_shows_both_sides(
     assert (
         "slower for the users than for the gateway: browse, place-order, view-order.**" in written
     )
+    assert "`metrics.jsonl.gz`: 4,812 series" in written
+    assert (tmp_path / "run" / "metrics.jsonl.gz").read_bytes() == b"recorded"
     shown = capsys.readouterr().out.splitlines()
     assert [line for line in written.splitlines() if line not in shown] == []
 
@@ -145,6 +160,8 @@ def test_a_broken_promise_fails_the_run_and_is_not_called_a_failed_measurement(
     )
     written = (tmp_path / "summary.md").read_text()
     assert "| process-order-freshness | database | 90 | 3,000 | 3.0 | **BROKEN** |" in written
+    # It is kept above all when something went wrong.
+    assert (tmp_path / "metrics.jsonl.gz").exists()
 
 
 @pytest.mark.usefixtures("running_lab")
@@ -186,6 +203,7 @@ def test_a_run_of_one_minute_has_no_verdict_and_waits_for_no_order(
     monkeypatch.setattr(counts, "counts", fail)
     assert load(tmp_path, minutes="1") == 0
     assert "No verdict on the lab: the first minute isn't judged" in capsys.readouterr().out
+    assert (tmp_path / "metrics.jsonl.gz").exists()
 
 
 @pytest.mark.usefixtures("running_lab")
@@ -239,6 +257,32 @@ def test_a_database_that_is_gone_hides_no_other_verdict(
 
 
 @pytest.mark.usefixtures("running_lab")
+@pytest.mark.parametrize(
+    ("bad", "said"),
+    [
+        (0, "the measurement failed, not the lab: the recording is missing"),
+        (99, "view-order-latency (burn rate 0.990); the recording is missing"),
+    ],
+)
+def test_a_recording_that_cannot_be_saved_fails_the_run(
+    bad: int,
+    said: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail(*_: object, **__: object) -> str:
+        raise lab.LoadError("No space left on device.")
+
+    recorded_run(monkeypatch)
+    count(monkeypatch, bad, 10_000)
+    monkeypatch.setattr(recording, "save", fail)
+    assert load(tmp_path) == 1
+    assert said in capsys.readouterr().err
+    assert "isn't kept.** No space left on device." in (tmp_path / "summary.md").read_text()
+
+
+@pytest.mark.usefixtures("running_lab")
 def test_without_the_gateways_side_the_users_side_is_kept_and_the_run_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -255,6 +299,7 @@ def test_without_the_gateways_side_the_users_side_is_kept_and_the_run_fails(
     assert AGREED not in written
     assert "No verdict on the lab: the gateway's side is missing." in written
     assert "**BROKEN**" not in written
+    assert (tmp_path / "metrics.jsonl.gz").exists()
     assert "the measurement failed, not the lab" in capsys.readouterr().err
 
 
@@ -284,13 +329,14 @@ def test_an_invalid_run_fails_and_says_so_in_its_file_too(
     assert "browse: 7 due but never sent" in written
     assert "No verdict on the lab: the traffic wasn't sent as planned." in written
     assert "**BROKEN**" not in written
+    assert (tmp_path / "metrics.jsonl.gz").exists()
     error = capsys.readouterr().err
     assert "the measurement failed, not the lab" in error
     assert "promises" not in error
 
 
 @pytest.mark.usefixtures("running_lab")
-def test_a_failed_run_removes_the_page_of_an_earlier_one(
+def test_a_failed_run_removes_the_page_and_the_recording_of_an_earlier_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail(*_: object) -> Path:
@@ -301,15 +347,18 @@ def test_a_failed_run_removes_the_page_of_an_earlier_one(
     monkeypatch.setattr(k6, "run", fail)
     assert load(tmp_path) == 1
     assert not (tmp_path / "summary.md").exists()
+    assert not (tmp_path / "metrics.jsonl.gz").exists()
 
 
+# A closed terminal sends a SIGHUP.
 @pytest.mark.usefixtures("running_lab")
-def test_a_sigterm_leaves_no_k6_behind(
-    stand_in: Callable[[str, str], None], tmp_path: Path
+@pytest.mark.parametrize("stop", ["TERM", "HUP"])
+def test_a_stop_signal_leaves_no_k6_behind(
+    stop: str, stand_in: Callable[[str, str], None], tmp_path: Path
 ) -> None:
     # The pause: see test_ctrl_c_leaves_no_k6_behind.
     stand_in(
-        "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -TERM $PPID\nexec /bin/sleep 60'
+        "k6", f'echo $$ >"{tmp_path}/pid"\n/bin/sleep 0.2\nkill -{stop} $PPID\nexec /bin/sleep 60'
     )
     with pytest.raises(SystemExit, match="stopped before the end"):
         load(tmp_path)
@@ -339,7 +388,7 @@ def test_a_second_sigterm_leaves_no_k6_behind_either(
 
 
 @pytest.mark.usefixtures("running_lab")
-def test_a_sigterm_while_it_waits_for_the_orders(
+def test_a_sigterm_while_it_waits_for_the_orders_leaves_no_recording(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recorded_run(monkeypatch)
@@ -350,3 +399,76 @@ def test_a_sigterm_while_it_waits_for_the_orders(
         load(tmp_path)
     # What was known by then is on the page.
     assert "What the users saw" in (tmp_path / "summary.md").read_text()
+    assert not list(tmp_path.glob("metrics*"))
+
+
+def test_under_nohup_a_closed_terminal_stops_nothing(tmp_path: Path) -> None:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    assert load(tmp_path / "run", minutes="0") == 1
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+
+
+@pytest.mark.usefixtures("running_lab")
+def test_ctrl_c_after_the_verdict_does_not_deny_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupted(*_: object, **__: object) -> str:
+        raise KeyboardInterrupt
+
+    recorded_run(monkeypatch)
+    count(monkeypatch, 99, 10_000)
+    monkeypatch.setattr(recording, "save", interrupted)
+    assert load(tmp_path) == 130
+    said = capsys.readouterr()
+    assert "**BROKEN**" in said.out
+    assert said.err == "error: stopped before the end\n"
+
+
+def recorded_in(directory: Path) -> str:
+    """Puts a run and its recording there, and returns the directory as an argument."""
+    (directory / "k6.json").write_text(json.dumps(RECORDED))
+    metric = {"__name__": "up", "namespace": "app"}
+    with gzip.open(directory / "metrics.jsonl.gz", "wt") as file:
+        file.write(json.dumps({"metric": metric, "values": [[RECORDED["startedAt"], "1"]]}))
+    return str(directory)
+
+
+def opened_at(said: str) -> Prometheus:
+    return Prometheus(said.split("http://")[1].split("/")[0])
+
+
+def test_a_recording_is_open_until_ctrl_c(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = []
+
+    def look() -> None:
+        # Where a person would open it in a browser, then press Ctrl-C.
+        said.append(capsys.readouterr().out)
+        assert opened_at(said[0]).names('{namespace="app"}', since=0) == ["up"]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(signal, "pause", look)
+    assert main(["open", recorded_in(tmp_path)]) == 0
+    assert "The run from 2026-12-24T14:00:03+00:00 to 2026-12-24T14:01:05+00:00" in said[0]
+    assert "&g0.range_input=71s&g0.end_input=2026-12-24+14%3A01%3A05\n" in said[0]
+
+
+def test_a_closed_terminal_leaves_no_prometheus_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(signal, "pause", lambda: os.kill(os.getpid(), signal.SIGHUP))
+    with pytest.raises(SystemExit, match="stopped before the end"):
+        main(["open", recorded_in(tmp_path)])
+    with pytest.raises(lab.LoadError, match="doesn't answer"):
+        opened_at(capsys.readouterr().out).check()
+
+
+def test_a_folder_without_a_run_or_a_recording_cannot_be_opened(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["open", str(tmp_path)]) == 1
+    assert "there is no run in" in capsys.readouterr().err
+    (tmp_path / "k6.json").write_text(json.dumps(RECORDED))
+    assert main(["open", str(tmp_path)]) == 1
+    assert "has no recording (metrics.jsonl.gz)" in capsys.readouterr().err
