@@ -42,9 +42,9 @@ PULL_TIMEOUT=30m
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 # The files with the lab's alerting rules, each a PrometheusRule: the switch
-# behind `make alert-test`, and the SLOs' alerts. make up loads them, and make
-# smoke expects these alerts and no others.
-ALERT_RULES=("$ROOT/platform/observability/alert-path-test.yaml" "$ROOT/reliability/alerts/slos.yaml")
+# behind `make alert-test`, and whatever is in reliability/alerts. make up loads
+# them, and make smoke expects these alerts and no others.
+ALERT_RULES=("$ROOT/platform/observability/alert-path-test.yaml" "$ROOT"/reliability/alerts/*.yaml)
 
 # Downloads are kept here, ignored by git, so a second run doesn't fetch them
 # again. The Makefile puts Helm's and helmfile's state here too.

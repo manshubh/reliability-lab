@@ -1,0 +1,29 @@
+# The alert for users who get no answer at all. The SLOs' alerts (slos.yaml)
+# count at the gateway, and a gateway that is gone counts nothing. So this one
+# counts at the users' end, where k6 plays them while `make baseline` runs. At
+# any other time it has no data, and can't fire.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: requests-unanswered
+  namespace: monitoring
+spec:
+  groups:
+    - name: requests-unanswered
+      rules:
+        - alert: RequestsUnanswered
+          # k6 gives status 0 to a request without an answer. An error is an
+          # answer, and has alerts already. The share, the windows and the ten
+          # are those of the fast alerts on availability: see docs/slos.md.
+          expr: |-
+            sum(rate(http_reqs_total{job="k6",status="0"}[30s])) / sum(rate(http_reqs_total{job="k6"}[30s])) > 0.072
+              and sum(rate(http_reqs_total{job="k6",status="0"}[2m])) / sum(rate(http_reqs_total{job="k6"}[2m])) > 0.072
+              and sum(increase(http_reqs_total{job="k6",status="0"}[2m])) >= 10
+          keep_firing_for: 15s
+          labels:
+            severity: page
+          annotations:
+            summary: "The lab doesn't answer: more than 7.2% of the users' requests got no answer in the last 2
+              minutes, not even an error."
+            runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/RequestsUnanswered.md
+            dashboard_url: http://localhost:3000/d/lab-journeys

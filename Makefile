@@ -214,7 +214,7 @@ test-alerts:
 # this fails when one of them is gone. An alert in any other manifest fails it
 # too, until its file is named here.
 test-runbooks:
-	$(PY) repo-checks runbooks ../reliability/alerts/slos.yaml \
+	$(PY) repo-checks runbooks ../reliability/alerts/slos.yaml ../reliability/alerts/requests-unanswered.yaml \
 		../platform/observability/alert-path-test.yaml --repository ..
 
 .PHONY: dashboards alerts

@@ -61,13 +61,25 @@ What the alerts can't see:
 - **A late order, before it is judged.** That takes 40 seconds, whatever happened to it. With no worker left, after a quarter of an hour of the baseline load, the fast alert fired after 62 seconds and the slow one after 92. After only a minute of traffic, the slow one came first, after 53: its 12 minutes were nearly empty.
 - **An order that is gone.** The late orders are counted among those in the database. A failover [can lose the last ones](database.md), and an order that was lost is neither due nor late.
 - **A handful of failures.** That is the price of the ten: a shop with one customer an hour never pages anybody, even if it turns away every one of them. There are too few to judge.
-- **No traffic at all.** Then there is nothing to judge, and nothing fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side of [a baseline run](running.md#what-the-users-saw-and-what-the-gateway-saw) still shows it, and counts in its verdict.
+- **No traffic at all.** Then there is nothing to judge, and none of them fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side still shows it, and has [an alert of its own](#when-nobody-answers).
 
 `make alerts` writes the rules to `reliability/alerts/slos.yaml`, in the form the cluster takes them, a `PrometheusRule`. For each SLO it has the share of bad answers in each window, from 0 to 1 (`slo:bad_ratio:rate30s`, `slo:bad_ratio:rate2m` and `slo:bad_ratio:rate12m`), and the two alerts, such as `PlaceOrderAvailabilityFastBurn`. The code is in `tools/slos`, and `make test` fails if the file isn't what the SLO files ask for. `make up` loads it, and waits until Prometheus runs it, which can take a minute.
 
 Whether they fire when they should is tested without a cluster. `make test-alerts`, a part of `make test`, uses `promtool`, which comes with Prometheus and evaluates rules just as the server does. It plays the same stories to every SLO's rules, in a few seconds: 20 times the allowed errors, half of them, an outage and its end, a system that never failed, no traffic at all, one, nine and a dozen failures with no other request, a gateway pod that is replaced by another (for freshness, a database that fails over), and, for latency, an outage in which every answer is an error. A new SLO of a known journey gets these tests by itself. What promtool read is kept in `.cache/alerts/`.
 
 Each alert has the labels `severity` (always `page`: users feel it now), `slo`, `journey` and `burn` (`fast` or `slow`), a summary that says what is wrong, and links to a runbook and to the Journeys dashboard.
+
+## When nobody answers
+
+`RequestsUnanswered` is written by hand, not by `make alerts`, and is the only alert that asks the users: k6, while [the baseline load](running.md#the-baseline-load) runs. It counts the requests that got no answer in 20 seconds, not even an error. It fires when they are more than 7.2% of all requests in the last 30 seconds and in the last 2 minutes, and at least ten: the limits of the fast alert in the example above.
+
+- **An error doesn't count.** It is an answer, and has its alerts already. When `api` is gone, six of those ring, and a seventh would tell nobody anything new.
+- **It comes late.** When requests are refused at once, it fires after 15 seconds. When they hang, it takes half a minute, as k6 waits for 20 seconds. In the recordings of two runs in which the gateway was gone, for 20 and for 60 seconds, it fires after 32 and 31. So an outage of 20 seconds is over by then, or nearly.
+- **Without k6, it is silent,** whatever happens. A real shop has a small robot customer for this, which never sleeps. The lab has one only while a run lasts.
+- **It needs the way into the lab.** k6 reports to Prometheus through the lab's control plane, so when that is gone, its reports are lost with its requests, and nothing rings.
+- **A small journey can stay silent.** The share is that of all requests together, and `view-order` sends only 5% of them: if all of its requests go unanswered, and no others, nothing rings.
+
+Its tests are in `tools/slos/tests/test_requests_unanswered.py`.
 
 ## When a promise is in danger
 

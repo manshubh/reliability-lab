@@ -2,7 +2,7 @@
 # Check every Kubernetes manifest in the repository against the JSON schema of
 # its kind, at the cluster's Kubernetes version, without needing a cluster:
 # the app's manifests and the dashboards' ConfigMaps as `make up` renders
-# them, the SLOs' alerts, and the platform's plain manifests. -strict also
+# them, the alerts, and the platform's plain manifests. -strict also
 # fails on a field the schema doesn't know, which the API server would
 # otherwise drop without a word, so a misspelt field fails here instead of
 # quietly doing nothing.
@@ -40,7 +40,7 @@ kubectl kustomize "$ROOT/app/deploy/migrate" >"$CACHE/app-deploy-migrate.yaml"
 kubectl kustomize "$ROOT/reliability/dashboards" >"$CACHE/reliability-dashboards.yaml"
 
 files=("$CACHE/app-deploy-base.yaml" "$CACHE/app-deploy-migrate.yaml" "$CACHE/reliability-dashboards.yaml"
-  "$ROOT/reliability/alerts/slos.yaml")
+  "$ROOT"/reliability/alerts/*.yaml)
 while read -r f; do files+=("$f"); done < <(platform_manifests)
 
 kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" -cache "$CACHE" \

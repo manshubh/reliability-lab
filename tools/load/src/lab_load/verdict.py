@@ -124,7 +124,7 @@ NOTES = f"""\
 promise is kept if it stays under {HEALTHY}.
 - A run is too short to say if a single bad answer would have broken the promise.
 - Availability is counted by the gateway and by the users, and the worse count is shown. The \
-users' has more that is bad than the alerts have, each request without an answer: nobody closes a \
+users' has more that is bad than the SLOs' alerts, each request without an answer: nobody closes a \
 tab in this run, k6 leaves only after 20 s of waiting."""
 
 
