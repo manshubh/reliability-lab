@@ -42,20 +42,36 @@ def test_a_5xx_is_told_from_no_answer(tmp_path: Path) -> None:
 
 
 def test_failed_requests_are_a_result() -> None:
-    assert problems(read(RECORDED).journeys) == []
+    assert problems(read(RECORDED), minutes=1) == []
 
 
 def test_one_dropped_request_makes_a_run_invalid() -> None:
-    browse, place, view = read(RECORDED).journeys
-    (problem,) = problems([browse, replace(place, dropped=1, sent=place.planned - 1), view])
+    run = read(RECORDED)
+    browse, place, view = run.journeys
+    one_less = replace(place, dropped=1, sent=place.planned - 1)
+    (problem,) = problems(replace(run, journeys=[browse, one_less, view]), minutes=1)
     assert problem.startswith("place-order: 1 due but never sent")
 
 
 def test_a_journey_must_send_95_percent_of_its_plan() -> None:
-    _, _, view = read(RECORDED).journeys
-    assert problems([replace(view, sent=114)]) == []
-    (problem,) = problems([replace(view, sent=113)])
+    run = read(RECORDED)
+    _, _, view = run.journeys
+    assert problems(replace(run, journeys=[replace(view, sent=114)]), minutes=1) == []
+    (problem,) = problems(replace(run, journeys=[replace(view, sent=113)]), minutes=1)
     assert problem == "view-order: 113 of 120 requests were sent, less than 95%"
+
+
+def test_a_run_must_not_take_30_s_longer_than_planned() -> None:
+    # A Mac slept for nine minutes in the middle of a run of one. k6 went on
+    # afterwards, and sent every request.
+    run = read(RECORDED)
+    assert problems(replace(run, ended=run.started + 90), minutes=1) == []
+    (problem,) = problems(replace(run, ended=run.started + 598.2), minutes=1)
+    assert problem.startswith("it took 598 s instead of 60")
+    assert "asleep" in problem
+    # A long run gets no more time than a short one.
+    assert problems(replace(run, ended=run.started + 1830), minutes=30) == []
+    assert len(problems(replace(run, ended=run.started + 1831), minutes=30)) == 1
 
 
 def test_no_latency_when_nothing_worked(tmp_path: Path) -> None:

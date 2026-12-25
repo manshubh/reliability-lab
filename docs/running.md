@@ -75,6 +75,7 @@ At the end it prints how many requests of each journey were planned, sent and fa
 
 - A request was due but never sent, because every virtual user was still waiting for an answer.
 - A journey sent less than 95% of its planned requests.
+- It took over 30 s longer than planned, as when the machine falls asleep in the middle: k6 goes on afterwards and sends every request, but there was a gap. On macOS, the tool keeps the machine awake for as long as it runs (with `caffeinate`). On battery, that doesn't always hold, and a closed lid still sends it to sleep.
 - k6 didn't get to the end: it was stopped (Ctrl-C), it died, or one of the 20 orders to view wasn't accepted.
 
 It also fails when nobody can say what the gateway saw: Prometheus doesn't answer, couldn't read one of the gateway's pods just before or just after the run, or lost its data, because its own pod was replaced. The first table is kept, as it is right all the same. Whether Prometheus answers is checked before the run too, not only after half an hour.

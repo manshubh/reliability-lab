@@ -36,6 +36,16 @@ def test_the_measurements_go_to_prometheus(stand_in: StandIn, tmp_path: Path) ->
     assert "127.0.0.1:9090/api/v1/otlp/v1/metrics" in output
 
 
+def test_a_mac_stays_awake_for_as_long_as_the_tool_runs(stand_in: StandIn, tmp_path: Path) -> None:
+    arguments = tmp_path / "caffeinate"
+    stand_in("caffeinate", f'echo "$@" >"{arguments}"')
+    # Nobody waits for caffeinate, so k6 does here, for 10 s at most.
+    wait = f'n=0; until [ -s "{arguments}" ] || [ $n = 1000 ]; do n=$((n+1)); /bin/sleep 0.01; done'
+    stand_in("k6", f'{wait}; echo "{{}}" >"{tmp_path}/k6.json"')
+    run(tmp_path)
+    assert arguments.read_text() == f"-i -s -w {os.getpid()}\n"
+
+
 def test_a_run_that_aborts_is_an_error_that_says_why(stand_in: StandIn, tmp_path: Path) -> None:
     aborted = r'time="16:18" level=error msg="test aborted: status 503, {\"error\":\"no\"}"'
     # A k6 that aborts writes a summary all the same.

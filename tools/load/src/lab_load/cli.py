@@ -77,7 +77,7 @@ def measure(script: Path, directory: Path, minutes: int, slos: Path) -> None:
     # side, the users' side is kept.
     _tell(page, f"{results.table(run.journeys)}\n\nFrom {_utc(run.started)} to {_utc(run.ended)}.")
     failures = []
-    problems = results.problems(run.journeys)
+    problems = results.problems(run, minutes)
     if problems:
         listed = "\n".join(f"- {problem}" for problem in problems)
         _tell(page, f"**Not valid: this says nothing about the lab.**\n\n{listed}")

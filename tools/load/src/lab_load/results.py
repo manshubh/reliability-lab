@@ -8,6 +8,12 @@ from pathlib import Path
 # lighter load than the one it is named after.
 MIN_SENT = 0.95
 
+# A healthy run takes its time to the millisecond, and up to 20 s more when its
+# last requests hang until k6 gives up on them. On a machine that falls asleep,
+# it takes longer still: k6 goes on afterwards and sends every request, but
+# there was a gap in the traffic.
+MAX_SECONDS_OVER = 30
+
 
 @dataclass(frozen=True)
 class Latency:
@@ -102,14 +108,20 @@ def read(summary: Path) -> Run:
     return Run(recorded["preparedAt"], recorded["startedAt"], recorded["endedAt"], journeys)
 
 
-def problems(journeys: list[Journey]) -> list[str]:
+def problems(run: Run, minutes: int) -> list[str]:
     """Why the run isn't valid, one sentence each. A valid run has none.
 
     This is about the measurement, not the lab: failed requests were sent as
     planned, so they are a result.
     """
     found = []
-    for journey in journeys:
+    planned, took = minutes * 60, run.ended - run.started
+    if took > planned + MAX_SECONDS_OVER:
+        found.append(
+            f"it took {took:,.0f} s instead of {planned:,}. This machine may have fallen asleep "
+            "in the middle, or its clock was set"
+        )
+    for journey in run.journeys:
         if journey.dropped:
             found.append(
                 f"{journey.name}: {journey.dropped:,} due but never sent, "

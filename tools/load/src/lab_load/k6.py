@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 
 from lab_load.lab import LoadError
@@ -41,6 +42,7 @@ def run(
     }
     for name, value in settings.items():
         command.append(f"--env={name}={value}")
+    _keep_awake()
     try:
         process = subprocess.Popen(
             [*command, str(script)], env=os.environ | _to_prometheus(prometheus)
@@ -58,6 +60,19 @@ def run(
     if code != 0 or not summary.is_file():
         raise LoadError(f"k6 left no result: {_last_error(log) or f'exit code {code}'}")
     return summary
+
+
+def _keep_awake() -> None:
+    """Keep a Mac awake until this process is gone, however it ends.
+
+    A Mac that nobody touches falls asleep in the middle of a run, and k6 with
+    it. -i prevents that, but doesn't hold a Mac that is only half awake, with
+    its screen off, as after a nap. -s does, on mains power. Linux has no such
+    command, and needs none. A closed lid still sends the Mac to sleep, so
+    results.py looks at how long the run took.
+    """
+    with suppress(FileNotFoundError):
+        subprocess.Popen(["caffeinate", "-i", "-s", "-w", str(os.getpid())])
 
 
 def _to_prometheus(address: str) -> dict[str, str]:
