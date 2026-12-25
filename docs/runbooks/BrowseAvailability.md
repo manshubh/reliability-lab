@@ -22,8 +22,8 @@ kubectl --context kind-lab get deployments --all-namespaces --output custom-colu
 ```
 
 - A node is `NotReady`: step 5.
-- `api` has `WANTED` 0: step 1.
-- `traefik`, the gateway, has fewer `READY` than `WANTED`: step 4, its second command.
+- `api`, or `traefik`, the gateway, has `WANTED` 0: step 1.
+- `traefik` has fewer `READY` than `WANTED`: step 4, its second command.
 - `SINCE` of `api` is about when the trouble began: step 2. Minutes later: that was somebody's repair, go on.
 
 2. **Does a session block the database?** Look three times, as a lock can come and go.
@@ -49,10 +49,11 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
 
 Do only the step that a check sent you to. Look whether it worked before you try another.
 
-1. **Bring the pods back.**
+1. **Bring the pods back.** The first command is for `api`, the second for the gateway.
 
 ```sh
 kubectl --context kind-lab --namespace app scale deployment/api --replicas=2
+kubectl --context kind-lab --namespace gateway scale deployment/traefik --replicas=2
 ```
 
 2. **Undo the change, once.** If it doesn't help, go on: a second undo brings the change back.
