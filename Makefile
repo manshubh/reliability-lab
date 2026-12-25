@@ -306,9 +306,15 @@ rehearse: | require-tools require-helm-diff ## Delete the running lab, then do w
 # exec: make passes a SIGTERM on to its shell only, which would die of it and
 # leave k6 sending. So the shell gives its place to the runner, which stops k6.
 MINUTES ?= 30
+# A broken promise fails the command, for scripts that rely on it. With
+# ON_BROKEN=warn it only warns, for runs whose verdict a person reads later.
+ON_BROKEN ?= fail
+# The recipe takes both from the environment, as $$NAME. Written into it as
+# $(NAME), a value that somebody typed on GitHub would run there as code.
+export MINUTES ON_BROKEN
 .PHONY: baseline
-baseline: | require-tools ## Send the lab the same traffic every time, for 30 minutes or MINUTES=, and say whether it kept its promises (evidence/<run>/baseline/)
-	@cd tools && exec uv run --locked load run "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$(MINUTES)" --slos "$(CURDIR)/reliability/slos"
+baseline: | require-tools ## Send the lab the same traffic every time, for 30 minutes or MINUTES=, and say whether it kept its promises (evidence/<run>/baseline/; ON_BROKEN=warn: a broken one only warns)
+	@cd tools && exec uv run --locked load run "$(CURDIR)/load/baseline.js" "$(CURDIR)/evidence/$(LAB_RUN_ID)/baseline" --minutes "$$MINUTES" --slos "$(CURDIR)/reliability/slos" --on-broken "$$ON_BROKEN"
 
 # exec, so that a stop signal ends the Prometheus it runs, too.
 RUN ?=

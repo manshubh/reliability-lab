@@ -30,6 +30,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("directory", metavar="DIR", type=Path, help="where the run's files go")
     run.add_argument("--minutes", metavar="N", required=True, help="how long to send traffic")
     run.add_argument("--slos", metavar="DIR", type=Path, required=True, help="the SLO files")
+    run.add_argument(
+        "--on-broken",
+        metavar="fail|warn",
+        default="fail",
+        help="whether a broken promise fails the command (as it does by default), or only warns; "
+        "whatever else goes wrong fails it in any case",
+    )
     show = commands.add_parser("open", help="run a Prometheus that has what one kept from a run")
     show.add_argument("directory", metavar="DIR", type=Path, help="where that run's files are")
     args = parser.parse_args(argv)
@@ -43,7 +50,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "open":
             show_recording(args.directory)
         else:
-            measure(args.script, args.directory, whole_minutes(args.minutes), args.slos)
+            minutes, warn = whole_minutes(args.minutes), only_warns(args.on_broken)
+            measure(args.script, args.directory, minutes, args.slos, warn)
     except lab.LoadError as error:
         print(f"error: {error}", file=sys.stderr)
         annotate("error", str(error))
@@ -68,6 +76,12 @@ def whole_minutes(value: str) -> int:
     return int(value)
 
 
+def only_warns(on_broken: str) -> bool:
+    if on_broken not in ("fail", "warn"):
+        raise lab.LoadError(f"ON_BROKEN must be fail or warn, got {on_broken!r}")
+    return on_broken == "warn"
+
+
 def read_slos(directory: Path) -> list[Slo]:
     try:
         return load(directory)
@@ -75,7 +89,7 @@ def read_slos(directory: Path) -> list[Slo]:
         raise lab.LoadError(str(error)) from None
 
 
-def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> None:
+def measure(script: Path, directory: Path, minutes: int, slo_files: Path, warn: bool) -> None:
     slos = read_slos(slo_files)
     # How soon each journey must be answered, in milliseconds.
     limits_ms = {
@@ -146,19 +160,23 @@ def measure(script: Path, directory: Path, minutes: int, slo_files: Path) -> Non
         page.tell(f"**What Prometheus measured isn't kept.** {error}")
         failures.append("the recording is missing")
     print(f"\nWritten to {directory.resolve()}", flush=True)
-    why = verdict.failure(verdicts)
-    if why:
-        why = "; ".join([why, *failures])
+
+    broken, unknown = verdict.broken(verdicts), verdict.unknown(verdicts)
+    why = None
+    if broken or unknown:
+        why = "; ".join(filter(None, [broken, unknown, *failures]))
     elif failures:
         why = f"the measurement failed, not the lab: {', and '.join(failures)}"
     short = verdict.too_short(verdicts)
     page.end(why or short or "the lab kept its promises")
-    if why:
+    # A broken promise is a result, and it can wait to be read. A run that knows
+    # less than it should has none, and has to be started again.
+    if why and not (warn and broken and not unknown and not failures):
         raise lab.LoadError(why)
     # It succeeds, but not because each promise was judged and kept.
-    if short:
-        print(f"warning: {short}", file=sys.stderr)
-        annotate("warning", short)
+    if said := why or short:
+        print(f"warning: {said}", file=sys.stderr)
+        annotate("warning", said)
 
 
 def judge(prometheus: Prometheus, slo: Slo, run: Run) -> Verdict | Missing:

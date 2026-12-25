@@ -29,8 +29,9 @@ COUNTED = {
 }
 
 
-def load(directory: Path, minutes: str = "2") -> int:
-    return main(["run", "baseline.js", str(directory), f"--minutes={minutes}", f"--slos={SLOS}"])
+def load(directory: Path, *options: str, minutes: str = "2") -> int:
+    slos = f"--slos={SLOS}"
+    return main(["run", "baseline.js", str(directory), f"--minutes={minutes}", slos, *options])
 
 
 @pytest.fixture(autouse=True)
@@ -45,11 +46,21 @@ def signals() -> Iterator[None]:
         signal.signal(number, handler)
 
 
+@pytest.mark.usefixtures("running_lab")
+@pytest.mark.parametrize("value", ["", "Warn", "ignore", "0"])
+def test_an_unknown_way_to_take_a_broken_promise_is_refused_before_the_traffic(
+    value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert load(tmp_path / "run", f"--on-broken={value}") == 1
+    assert capsys.readouterr().err == f"error: ON_BROKEN must be fail or warn, got {value!r}\n"
+    assert not (tmp_path / "run").exists()
+
+
 @pytest.mark.parametrize("minutes", ["0", "abc", "-1", "1.5", ""])
 def test_minutes_must_be_a_whole_number_above_0(
     minutes: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert load(tmp_path / "run", minutes) == 1
+    assert load(tmp_path / "run", minutes=minutes) == 1
     assert capsys.readouterr().err == (
         f"error: MINUTES must be a whole number above 0, got {minutes!r}\n"
     )
@@ -182,6 +193,90 @@ def test_a_broken_promise_fails_the_run_and_is_not_called_a_failed_measurement(
     assert "| process-order-freshness | database | 90 | 3,000 | 3.0 | **BROKEN** |" in written
     # It is kept above all when something went wrong.
     assert (tmp_path / "metrics.jsonl.gz").exists()
+
+
+BROKEN = "the lab broke its promises: browse-availability (burn rate 4.0)"
+
+
+@pytest.mark.usefixtures("running_lab")
+@pytest.mark.parametrize("on_broken", ["fail", "warn"])
+@pytest.mark.parametrize(
+    ("browse", "orders", "saved", "said"),
+    [
+        # Nothing but a broken promise: only this one may pass.
+        ((200, 10_000), (0, 10_000), True, BROKEN),
+        (
+            (200, 10_000),
+            (0, 0),
+            True,
+            f"{BROKEN}; there is nothing to judge (NO DATA): process-order-freshness",
+        ),
+        (
+            (200, 10_000),
+            None,
+            True,
+            f"{BROKEN}; nobody can say (missing): process-order-freshness",
+        ),
+        ((200, 10_000), (0, 10_000), False, f"{BROKEN}; the recording is missing"),
+        (
+            (0, 10_000),
+            (0, 0),
+            True,
+            "there is nothing to judge (NO DATA): process-order-freshness",
+        ),
+        ((0, 10_000), None, True, "nobody can say (missing): process-order-freshness"),
+        (
+            (0, 10_000),
+            (0, 10_000),
+            False,
+            "the measurement failed, not the lab: the recording is missing",
+        ),
+    ],
+)
+def test_a_warning_is_for_a_broken_promise_and_nothing_else(
+    on_broken: str,
+    browse: tuple[int, int],
+    orders: tuple[int, int] | None,
+    saved: bool,
+    said: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def counted(_: Prometheus, slo: Slo, __: Run) -> list[Count]:
+        if slo.name == "process-order-freshness":
+            if orders is None:
+                raise lab.LoadError("Prometheus couldn't read it.")
+            return [Count("database", *orders)]
+        return [Count("gateway", *(browse if slo.name == "browse-availability" else (0, 10_000)))]
+
+    def fail(*_: object, **__: object) -> str:
+        raise lab.LoadError("No space left on device.")
+
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "step_summary"))
+    recorded_run(monkeypatch)
+    monkeypatch.setattr(counts, "counts", counted)
+    if not saved:
+        monkeypatch.setattr(recording, "save", fail)
+    passes = on_broken == "warn" and said == BROKEN
+    assert load(tmp_path, f"--on-broken={on_broken}") == (0 if passes else 1)
+    shown = capsys.readouterr()
+    assert shown.err == f"{'warning' if passes else 'error'}: {said}\n"
+    assert f"\n::{'warning' if passes else 'error'}::{said}\n" in shown.out
+    # Whatever the exit code, the first line of the page is the same.
+    title = (tmp_path / "step_summary").read_text().splitlines()[0]
+    assert title.lower() == f"# {said}".lower()
+
+
+@pytest.mark.usefixtures("running_lab")
+@pytest.mark.parametrize("on_broken", ["fail", "warn"])
+def test_a_failed_measurement_fails_the_run_in_any_case(
+    on_broken: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Broken as it looks, under another load it might not have been.
+    count(monkeypatch, 5_000, 10_000)
+    recorded_run(monkeypatch, dropped=7)
+    assert load(tmp_path, f"--on-broken={on_broken}") == 1
 
 
 @pytest.mark.usefixtures("running_lab")

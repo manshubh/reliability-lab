@@ -128,19 +128,25 @@ users' has more that is bad than the SLOs' alerts, each request without an answe
 tab in this run, k6 leaves only after 20 s of waiting."""
 
 
-def failure(judged: Sequence[Verdict | Missing]) -> str | None:
-    """Say in one line why the lab doesn't pass, the worst first, or nothing if it does."""
-    verdicts = [verdict for verdict in judged if isinstance(verdict, Verdict)]
-    missing = [verdict.slo.name for verdict in judged if isinstance(verdict, Missing)]
-    broken = [
+def broken(judged: Sequence[Verdict | Missing]) -> str | None:
+    """Say in one line which promises the lab broke, or nothing if it broke none."""
+    names = [
         f"{verdict.slo.name} (burn rate {_rate(verdict)})"
-        for verdict in verdicts
-        if verdict.answer is Answer.BROKEN
+        for verdict in judged
+        if isinstance(verdict, Verdict) and verdict.answer is Answer.BROKEN
     ]
-    silent = [verdict.slo.name for verdict in verdicts if verdict.answer is Answer.NO_DATA]
+    return f"the lab broke its promises: {', '.join(names)}" if names else None
+
+
+def unknown(judged: Sequence[Verdict | Missing]) -> str | None:
+    """Say in one line about which promises nobody knows, or nothing if each has an answer."""
+    silent = [
+        verdict.slo.name
+        for verdict in judged
+        if isinstance(verdict, Verdict) and verdict.answer is Answer.NO_DATA
+    ]
+    missing = [verdict.slo.name for verdict in judged if isinstance(verdict, Missing)]
     said = []
-    if broken:
-        said.append(f"the lab broke its promises: {', '.join(broken)}")
     if silent:
         said.append(f"there is nothing to judge (NO DATA): {', '.join(silent)}")
     if missing:

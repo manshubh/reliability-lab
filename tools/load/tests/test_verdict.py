@@ -7,9 +7,11 @@ from lab_load.verdict import (
     Count,
     Missing,
     Verdict,
-    failure,
+    broken,
     minutes_needed,
     page,
+    too_short,
+    unknown,
     worst,
 )
 from lab_slos.files import Availability, Latency, Slo
@@ -138,17 +140,15 @@ def test_each_answer_has_its_words() -> None:
 
 
 def test_an_slo_that_could_not_be_read_hides_no_other() -> None:
-    broken = Verdict(ANSWERED, Count("users", 66, 1_920))
+    missed = Verdict(ANSWERED, Count("users", 66, 1_920))
     unread = Missing(FAST, "Prometheus couldn't read it.")
-    text = page([unread, broken], {"browse": 1_920}, 2)
+    text = page([unread, missed], {"browse": 1_920}, 2)
     assert "| browse-latency | - | - | - | - | **missing** |" in text
     assert "- **browse-latency is missing:** Prometheus couldn't read it." in text
     assert "| browse-availability | users | 66 | 1,920 | 6.8 | **BROKEN** |" in text
-    assert failure([unread]) == "nobody can say (missing): browse-latency"
-    # What is known to be broken comes first.
-    assert failure([unread, broken]) == (
-        "the lab broke its promises: browse-availability (burn rate 6.8); "
-        "nobody can say (missing): browse-latency"
+    assert unknown([unread, missed]) == "nobody can say (missing): browse-latency"
+    assert broken([unread, missed]) == (
+        "the lab broke its promises: browse-availability (burn rate 6.8)"
     )
 
 
@@ -169,17 +169,24 @@ def test_a_rate_is_never_rounded_up_to_the_limit() -> None:
     assert "| 0.100 | **BROKEN** |" in shown(ANSWERED, 2, 4_000)
 
 
-def test_the_error_names_what_is_broken_and_what_is_silent() -> None:
+def test_in_one_line_what_is_broken_unknown_or_kept() -> None:
     kept = Verdict(FAST, Count("gateway", 0, 1_920))
     short = Verdict(ANSWERED, Count("gateway", 9, 1_920))
-    broken = Verdict(ANSWERED, Count("users", 66, 1_920))
+    missed = Verdict(ANSWERED, Count("users", 66, 1_920))
     silent = Verdict(FAST, Count("gateway", 0, 0))
-    assert failure([kept, short]) is None
-    assert failure([broken, kept]) == (
+    unread = Missing(ANSWERED, "Prometheus couldn't read it.")
+    assert (broken([kept, short]), unknown([kept, short])) == (None, None)
+    assert too_short([kept]) is None
+    # Not that they were kept.
+    assert too_short([kept, short]) == (
+        "no promise was broken, but the run was too short to say for browse-availability"
+    )
+    assert broken([kept, missed]) == (
         "the lab broke its promises: browse-availability (burn rate 6.8)"
     )
-    assert failure([silent]) == "there is nothing to judge (NO DATA): browse-latency"
-    assert failure([broken, silent]) == (
-        "the lab broke its promises: browse-availability (burn rate 6.8); "
-        "there is nothing to judge (NO DATA): browse-latency"
+    assert broken([silent, unread]) is None
+    assert unknown([missed, kept]) is None
+    assert unknown([silent, missed, unread]) == (
+        "there is nothing to judge (NO DATA): browse-latency; "
+        "nobody can say (missing): browse-availability"
     )

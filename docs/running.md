@@ -73,7 +73,9 @@ At the end it prints how many requests of each journey were planned, sent and fa
 
 **When the command fails, its error says why:** `the lab broke its promises`, `there is nothing to judge`, `nobody can say`, or `the measurement failed, not the lab`. The first three are [the verdict's](#did-the-lab-keep-its-promises). A failed request doesn't have to break a promise: that is what an error budget is for.
 
-In a GitHub workflow, the page also appears on the page of the workflow's run, and the error stands there as an annotation. So nobody has to open a log or download a file to know how it went.
+**A broken promise can be a warning instead.** With `make baseline ON_BROKEN=warn`, the command succeeds, and its last line and the page's title still say which promise it was. That is for runs whose verdict somebody reads later. Only a broken promise is let through. A run that knows less than it should fails all the same, since there is no verdict to read: nothing to judge, nobody can say, or a failed measurement.
+
+In a GitHub workflow, the page also appears on the page of the workflow's run, and the error or the warning stands there as an annotation. So nobody has to open a log or download a file to know how it went.
 
 The measurement failed, and the run says nothing about the lab, if:
 
@@ -114,7 +116,7 @@ On a good day, both sides agree to the last request. **A gap is a result, and do
 | It says | When | The command |
 | --- | --- | --- |
 | kept | The burn rate is under 0.1. | succeeds |
-| **BROKEN** | It is 0.1 or more. | fails |
+| **BROKEN** | It is 0.1 or more. | fails, or warns with `ON_BROKEN=warn` |
 | too short to say | There were so few requests that a single unlucky one would break the promise, and none at all proves nothing. Ten bad ones are no bad luck: then it is broken, however short the run. | succeeds, and warns |
 | **NO DATA** | There was nothing to judge: no request, no order, or, for latency, nothing but errors. | fails |
 | **missing** | It couldn't be counted, as when the database is gone at the end of the run. The reason is below the table. The other promises are judged all the same. | fails |
