@@ -11,7 +11,7 @@ import pytest
 
 from lab_dashboards.generate import dashboards, queries, render
 from lab_dashboards.journeys import COLORS
-from lab_slos.files import Latency, Slo, load
+from lab_slos.files import Freshness, Latency, Slo, load
 
 REPO = Path(__file__).parents[3]
 
@@ -107,16 +107,36 @@ def test_every_journey_is_on_the_dashboard() -> None:
     assert set(COLORS) == set(re.findall(r"^  name: (.+)$", routes, re.MULTILINE))
 
 
+# Other limits than the SLO files have, so that one that isn't read from them shows.
+OTHER_SLOS = [
+    Slo("place-order-latency", "place-order", "It feels immediate.", Latency(100), 99),
+    Slo("browse-latency", "browse", "It is fast.", Latency(500), 99),
+    Slo("process-order-freshness", "process-order", "It is soon.", Freshness(70, 90), 99),
+]
+
+
 def test_fast_enough_takes_its_limits_from_the_slos() -> None:
-    slos = [
-        Slo("place-order-latency", "place-order", "It feels immediate.", Latency(100), 99),
-        Slo("browse-latency", "browse", "It is fast.", Latency(500), 99),
-    ]
-    first, second = [q.expr for q in queries(slos) if q.panel == "Fast enough"]
+    first, second = [q.expr for q in queries(OTHER_SLOS) if q.panel == "Fast enough"]
     assert 'journey="browse",code!~"5..",le="0.5"' in first
     assert 'journey="place-order",code!~"5..",le="0.1"' in second
     # The 5xx are left out of both halves of the share, as in the latency SLO.
     assert first.count('code!~"5.."') == second.count('code!~"5.."') == 2
+
+
+def test_the_panels_about_orders_take_their_limit_from_the_slo() -> None:
+    board = json.loads(render(dashboards(OTHER_SLOS)["journeys.json"]))
+    panels = {panel["title"]: panel for panel in board["panels"]}
+    for title in ("Order completion time", "Oldest pending order"):
+        steps = panels[title]["fieldConfig"]["defaults"]["thresholds"]["steps"]
+        assert [step["value"] for step in steps] == [None, 70]
+        assert "70 s" in panels[title]["description"]
+    assert "within 70 s" in panels["Late orders"]["description"]
+    assert "counts 90 s after" in panels["Late orders"]["description"]
+
+
+def test_late_orders_are_a_share_of_the_orders_that_are_due() -> None:
+    (late,) = [q.expr for q in queries(OTHER_SLOS) if q.panel == "Late orders"]
+    assert late == ("sum(rate(cnpg_orders_late_total[1m])) / sum(rate(cnpg_orders_due_total[1m]))")
 
 
 def repeated(values: Any) -> list[Any]:

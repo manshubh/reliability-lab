@@ -236,7 +236,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 6,
         "x": 0,
         "y": 5
       },
@@ -339,8 +339,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 6,
+        "x": 6,
         "y": 5
       },
       "id": 4,
@@ -464,8 +464,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
+        "w": 6,
+        "x": 12,
         "y": 5
       },
       "id": 5,
@@ -579,8 +579,8 @@
       "gridPos": {
         "h": 8,
         "w": 6,
-        "x": 0,
-        "y": 13
+        "x": 18,
+        "y": 5
       },
       "id": 6,
       "options": {
@@ -640,7 +640,80 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "How long orders took from being placed to being completed: the median (p50, dashed) and the slowest 1% (p99). Healthy is well under a second; the red line is the limit, 30 s. It only sees orders that did complete, and says 10 minutes for any that took longer: stuck ones show in the two panels beside it.",
+      "description": "Share of the orders that weren't completed within 30 s, counted in the database, so it goes on counting when no worker runs. 0% is healthy. An order counts 40 s after it was placed, so the line rises that much later than the trouble begins. It is back at 0% a little over a minute after the repair. A gap means that no order was due, or that the database couldn't be read.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "axisSoftMax": 0.05,
+            "lineWidth": 2
+          },
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^late( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#338ced",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 13
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "asc"
+        }
+      },
+      "repeatDirection": "h",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(cnpg_orders_late_total[1m])) / sum(rate(cnpg_orders_due_total[1m]))",
+          "instant": false,
+          "legendFormat": "late",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Late orders",
+      "transparent": false,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "How long orders took from being placed to being completed: the median (p50, dashed) and the slowest 1% (p99). Healthy is well under a second; the red line is the limit, 30 s. It only sees orders that did complete, and says 10 minutes for any that took longer: stuck ones show in the three panels beside it.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -715,7 +788,7 @@
         "x": 6,
         "y": 13
       },
-      "id": 7,
+      "id": 8,
       "options": {
         "legend": {
           "calcs": [],
@@ -799,7 +872,7 @@
         "x": 12,
         "y": 13
       },
-      "id": 8,
+      "id": 9,
       "options": {
         "legend": {
           "calcs": [],
@@ -888,7 +961,7 @@
         "x": 18,
         "y": 13
       },
-      "id": 9,
+      "id": 10,
       "options": {
         "legend": {
           "calcs": [],

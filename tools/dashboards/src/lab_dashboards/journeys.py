@@ -29,13 +29,10 @@ from lab_dashboards.panels import (
     quantile,
     with_limit,
 )
-from lab_slos.files import Latency, Slo
+from lab_slos.files import Freshness, Latency, Slo
 
 # In the order a user takes them, which is also the order of their lines.
 COLORS = {"browse": BLUE, "view-order": AQUA, "place-order": ORANGE}
-
-# An order should be completed this soon after it is placed.
-ORDER_COMPLETION_SECONDS = 30
 
 # The gateway's series for the journeys' routes, and no other route's.
 OF_A_JOURNEY = 'journey!=""'
@@ -50,6 +47,7 @@ FIRING = 'ALERTS{alertstate="firing"}'
 def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
     """In reading order: left to right, then down. Widths add up to 24 per row."""
     latency = {slo.journey: slo.indicator for slo in slos if isinstance(slo.indicator, Latency)}
+    (order,) = [slo.indicator for slo in slos if isinstance(slo.indicator, Freshness)]
     return [
         number(
             "Alerts now",
@@ -89,7 +87,7 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
             ],
             colors=COLORS,
             axis_to=1,
-            width=8,
+            width=6,
         ),
         lines(
             "Errors by journey",
@@ -110,7 +108,7 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
             ],
             colors=COLORS,
             axis_to=A_FEW_PERCENT,
-            width=8,
+            width=6,
         ),
         dashed(
             lines(
@@ -133,7 +131,7 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
                 ],
                 colors=COLORS,
                 axis_to=0.1,
-                width=8,
+                width=6,
             ),
             ending="p50",
         ),
@@ -160,27 +158,46 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
             axis_to=1,
             width=6,
         ),
+        lines(
+            "Late orders",
+            f"Share of the orders that weren't completed within {order.threshold_seconds} s, "
+            "counted in the database, so it goes on counting when no worker runs. 0% is healthy. "
+            f"An order counts {order.judged_after_seconds} s after it was placed, so the line "
+            "rises that much later than the trouble begins. It is back at 0% a little over a "
+            "minute after the repair. A gap means that no order was due, or that the database "
+            "couldn't be read.",
+            unit=SHARE,
+            queries=[
+                Query(
+                    "sum(rate(cnpg_orders_late_total[1m])) / sum(rate(cnpg_orders_due_total[1m]))",
+                    "late",
+                ),
+            ],
+            colors={"late": BLUE},
+            axis_to=A_FEW_PERCENT,
+            width=6,
+        ),
         with_limit(
             dashed(
                 lines(
                     "Order completion time",
                     "How long orders took from being placed to being completed: the median "
                     "(p50, dashed) and the slowest 1% (p99). Healthy is well under a second; "
-                    f"the red line is the limit, {ORDER_COMPLETION_SECONDS} s. It only sees "
+                    f"the red line is the limit, {order.threshold_seconds} s. It only sees "
                     "orders that did complete, and says 10 minutes for any that took longer: "
-                    "stuck ones show in the two panels beside it.",
+                    "stuck ones show in the three panels beside it.",
                     unit=SECONDS,
                     queries=[
                         Query(quantile(q, "order_completion_seconds"), f"completion {name}")
                         for q, name in ((0.99, "p99"), (0.5, "p50"))
                     ],
                     colors={"completion": BLUE},
-                    axis_to=ORDER_COMPLETION_SECONDS * 1.2,
+                    axis_to=order.threshold_seconds * 1.2,
                     width=6,
                 ),
                 ending="p50",
             ),
-            ORDER_COMPLETION_SECONDS,
+            order.threshold_seconds,
         ),
         lines(
             "Pending orders",
@@ -197,14 +214,14 @@ def panels(slos: Sequence[Slo]) -> Sequence[Panel]:
             lines(
                 "Oldest pending order",
                 "How long the order that has waited longest has been waiting. Near 0 is "
-                f"healthy. Above the red line, {ORDER_COMPLETION_SECONDS} s, some user's order "
+                f"healthy. Above the red line, {order.threshold_seconds} s, some user's order "
                 "is late; a steady climb means one is stuck.",
                 unit=SECONDS,
                 queries=[Query("max(cnpg_orders_pending_oldest_age_seconds)", "oldest")],
                 colors={"oldest": BLUE},
-                axis_to=ORDER_COMPLETION_SECONDS * 1.2,
+                axis_to=order.threshold_seconds * 1.2,
                 width=6,
             ),
-            ORDER_COMPLETION_SECONDS,
+            order.threshold_seconds,
         ),
     ]
