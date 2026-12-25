@@ -9,12 +9,12 @@ import pytest
 
 from lab_slos.alerts import rules
 from lab_slos.cli import main
-from lab_slos.files import Availability, Latency, Slo
+from lab_slos.files import Availability, Freshness, Latency, Slo
 
 FIXTURES = Path(__file__).parent / "fixtures" / "slos"
 
 
-def slo(indicator: Availability | Latency, target: float) -> Slo:
+def slo(indicator: Availability | Latency | Freshness, target: float) -> Slo:
     return Slo("place-order-speed", "place-order", "It feels immediate.", indicator, target)
 
 
@@ -46,6 +46,39 @@ def test_the_share_of_slow_answers() -> None:
         '{journey="place-order",code!~"5.."}[12m]))',
         "labels": {"slo": "place-order-speed", "journey": "place-order"},
     }
+
+
+def test_the_share_of_late_orders() -> None:
+    assert rules(slo(Freshness(30, 40), 99))[1] == {
+        "record": "slo:bad_ratio:rate2m",
+        "expr": "sum(rate(cnpg_orders_late_total[2m]))\n  / sum(rate(cnpg_orders_due_total[2m]))",
+        "labels": {"slo": "place-order-speed", "journey": "place-order"},
+    }
+
+
+def test_the_alerts_for_late_orders() -> None:
+    fast, slow = alerts(slo(Freshness(30, 40), 99))
+    assert fast["expr"] == (
+        'slo:bad_ratio:rate30s{slo="place-order-speed"} > 0.144\n'
+        '  and slo:bad_ratio:rate2m{slo="place-order-speed"} > 0.144\n'
+        "  and on() sum(increase(cnpg_orders_late_total[2m])) >= 10"
+    )
+    assert slow["expr"] == (
+        'slo:bad_ratio:rate2m{slo="place-order-speed"} > 0.06\n'
+        '  and slo:bad_ratio:rate12m{slo="place-order-speed"} > 0.06\n'
+        "  and on() sum(increase(cnpg_orders_late_total[12m])) >= 10"
+    )
+    labels = {"severity": "page", "slo": "place-order-speed", "journey": "place-order"}
+    assert fast["labels"] == labels | {"burn": "fast"}
+    assert slow["labels"] == labels | {"burn": "slow"}
+    assert fast["annotations"]["summary"] == (
+        "place-order is late: more than 14.4% of the orders due in the last 2 minutes weren't "
+        "completed within 30 seconds. The promise in danger: It feels immediate."
+    )
+    assert slow["annotations"]["summary"] == (
+        "place-order is late too often: more than 6% of the orders due in the last 12 minutes "
+        "weren't completed within 30 seconds. The promise in danger: It feels immediate."
+    )
 
 
 def test_the_fast_alert() -> None:

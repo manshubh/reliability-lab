@@ -1,22 +1,30 @@
 # What the lab promises
 
-What does "it works" mean for a user? Each file in `reliability/slos/` holds one promise, a service level objective (SLO): a sentence first, then how it is checked. Every journey has two, that it is answered and that it is answered fast, so that a broken one says which of the two went wrong. Both are measured at [the gateway](gateway.md). The [dashboards](observability.md#dashboards) and the [alerts](#from-a-promise-to-an-alert) are made from these files, so after changing one, run `make dashboards alerts`, then `make up` to load them.
+What does "it works" mean for a user? Each file in `reliability/slos/` holds one promise, a service level objective (SLO): a sentence first, then how it is checked. Each journey that a user takes has two, that it is answered and that it is answered fast, so that a broken one says which of the two went wrong. Both are measured at [the gateway](gateway.md).
+
+One promise, `process-order-freshness`, is about what comes after. An order is accepted at once, and [charged and completed later](app.md), by a worker. If that stops, no request fails, and every other promise is kept. So this one is measured in the database, where every order is, and not by the worker, which can't report its own death.
+
+The [dashboards](observability.md#dashboards) and the [alerts](#from-a-promise-to-an-alert) are made from these files, so after changing one, run `make dashboards alerts`, then `make up` to load them.
 
 - `name`: the same as the file's.
-- `journey`: the name of the journey's HTTPRoute in `app/deploy/base/routes.yaml`, and of its `journey` label in Prometheus.
+- `journey`: the name of the journey's HTTPRoute in `app/deploy/base/routes.yaml`, and of its `journey` label in Prometheus. `process-order` has no route, as no request is made for it.
 - `promise`: what users can count on, in words.
-- `indicator`: which answers are good, out of which.
+- `indicator`: which answers are good, out of which (or which orders).
   - `type: availability`: every answer counts, and all but the 5xx are good. A 4xx is good: the request was wrong, not the system. A request that the lab turns away with a 503 is bad: the user wasn't served.
   - `type: latency`: only the answers that aren't a 5xx count, and those that took less than `threshold_ms` are good. A failure is often the fastest answer there is: when no `api` pod is left, the gateway answers 503 at once, and with those counted, an outage would look like a very fast system. So a failure counts once, against availability, and in a total outage the latency SLO has nothing to measure.
-- `target_percent`: how many of those answers must be good, in percent. The targets are starting points, to be confirmed by measuring the lab under [the baseline load](running.md#the-baseline-load).
+  - `type: freshness`: only the orders placed at least `judged_after_seconds` ago count, and those that were completed within `threshold_seconds` are good. One that is completed later stays bad. The two numbers differ because a completion shows only once the database has committed it, for which the worker allows up to 10 seconds. Judged at 30 seconds, an order could be called late, and turn out to have been in time.
+- `target_percent`: how many of those must be good, in percent. The targets are starting points, to be confirmed by measuring the lab under [the baseline load](running.md#the-baseline-load).
 
 `make test` refuses a file that:
 
 - has an unknown, missing or mistyped field, or another name than its SLO
 - has a target over 99.7 or under 95, because [the fast alert](#from-a-promise-to-an-alert) couldn't work: on the quietest journey, a stricter target would make it fire for a handful of failures, and under about 93 it could never fire. A small number is a slip, such as 0.995 for 99.5
-- names a journey that has no route
+- names a journey that has no route, or, for freshness, another one than `process-order`
 - has a threshold that isn't an edge of the gateway's histogram buckets (`platform/gateway/traefik-values.yaml`): the share of answers under an edge is exact, and under any other number it is a guess
+- has other numbers for freshness than the query that counts the late orders (`platform/data/orders-db-queries.yaml`), or judges an order before it can be late
 - promises what another file already does: the same journey, with the same type of indicator
+
+To change the 30 or the 40 seconds of `process-order-freshness`, change the file and the query. `make test` then fails until the query's own tests (`app/internal/schema/late_orders_test.go`) have the new number too. Two copies of the 30 are compared with nothing: how long `make smoke` waits for its order (`app/deploy/smoke.sh`), and an edge of the worker's histogram (`app/cmd/worker/metrics.go`).
 
 ## From a promise to an alert
 
@@ -50,12 +58,14 @@ The times are Prometheus's own, worked out by its test tool for a system that ne
 What the alerts can't see:
 
 - **A slow leak.** At the burn rate in the table's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and nobody is told. Production has a third alert for that, with a window of days.
+- **A late order, before it is judged.** That takes 40 seconds, whatever happened to it. With no worker left, after a quarter of an hour of the baseline load, the fast alert fired after 62 seconds and the slow one after 92. After only a minute of traffic, the slow one came first, after 53: its 12 minutes were nearly empty.
+- **An order that is gone.** The late orders are counted among those in the database. A failover [can lose the last ones](database.md), and an order that was lost is neither due nor late.
 - **A handful of failures.** That is the price of the ten: a shop with one customer an hour never pages anybody, even if it turns away every one of them. There are too few to judge.
 - **No traffic at all.** Then there is nothing to judge, and nothing fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side of [a baseline run](running.md#what-the-users-saw-and-what-the-gateway-saw) still shows it.
 
 `make alerts` writes the rules to `reliability/alerts/slos.yaml`, in the form the cluster takes them, a `PrometheusRule`. For each SLO it has the share of bad answers in each window, from 0 to 1 (`slo:bad_ratio:rate30s`, `slo:bad_ratio:rate2m` and `slo:bad_ratio:rate12m`), and the two alerts, such as `PlaceOrderAvailabilityFastBurn`. The code is in `tools/slos`, and `make test` fails if the file isn't what the SLO files ask for. `make up` loads it, and waits until Prometheus runs it, which can take a minute.
 
-Whether they fire when they should is tested without a cluster. `make test-alerts`, a part of `make test`, uses `promtool`, which comes with Prometheus and evaluates rules just as the server does. It plays the same stories to every SLO's rules, in a few seconds: 20 times the allowed errors, half of them, an outage and its end, a system that never failed, no traffic at all, one, nine and a dozen failures with no other request, a gateway pod that is replaced by another, and, for latency, an outage in which every answer is an error. A new SLO of a known journey gets these tests by itself. What promtool read is kept in `.cache/alerts/`.
+Whether they fire when they should is tested without a cluster. `make test-alerts`, a part of `make test`, uses `promtool`, which comes with Prometheus and evaluates rules just as the server does. It plays the same stories to every SLO's rules, in a few seconds: 20 times the allowed errors, half of them, an outage and its end, a system that never failed, no traffic at all, one, nine and a dozen failures with no other request, a gateway pod that is replaced by another (for freshness, a database that fails over), and, for latency, an outage in which every answer is an error. A new SLO of a known journey gets these tests by itself. What promtool read is kept in `.cache/alerts/`.
 
 Each alert has the labels `severity` (always `page`: users feel it now), `slo`, `journey` and `burn` (`fast` or `slow`), a summary that says what is wrong, and links to a runbook and to the Journeys dashboard.
 

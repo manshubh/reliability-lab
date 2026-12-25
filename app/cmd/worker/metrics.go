@@ -7,11 +7,11 @@ import (
 )
 
 // completionBuckets are the edges of order_completion_seconds, from an order
-// placed to its order completed. 30 s is the freshness SLO's threshold, so it
-// must be an edge: a ratio of orders completed within 30 s is then exact, not
-// interpolated. A healthy order takes well under a second; the long tail, up
-// to 10 minutes, is for orders whose jobs waited out River's backoff after a
-// payments outage.
+// placed to its order completed. 30 s is the threshold of the SLO
+// process-order-freshness, so it must be an edge: a ratio of orders completed
+// within 30 s is then exact, not interpolated. A healthy order takes well under
+// a second; the long tail, up to 10 minutes, is for orders whose jobs waited
+// out River's backoff after a payments outage.
 var completionBuckets = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600}
 
 // metrics are the worker's own metrics. How many orders are waiting, and

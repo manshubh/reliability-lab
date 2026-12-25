@@ -246,6 +246,63 @@ spec:
           12 minutes. The promise in danger: Placing an order feels immediate.'
         runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/PlaceOrderLatency.md
         dashboard_url: http://localhost:3000/d/lab-journeys
+  - name: process-order-freshness
+    rules:
+    - record: slo:bad_ratio:rate30s
+      expr: |-
+        sum(rate(cnpg_orders_late_total[30s]))
+          / sum(rate(cnpg_orders_due_total[30s]))
+      labels:
+        slo: process-order-freshness
+        journey: process-order
+    - record: slo:bad_ratio:rate2m
+      expr: |-
+        sum(rate(cnpg_orders_late_total[2m]))
+          / sum(rate(cnpg_orders_due_total[2m]))
+      labels:
+        slo: process-order-freshness
+        journey: process-order
+    - record: slo:bad_ratio:rate12m
+      expr: |-
+        sum(rate(cnpg_orders_late_total[12m]))
+          / sum(rate(cnpg_orders_due_total[12m]))
+      labels:
+        slo: process-order-freshness
+        journey: process-order
+    - alert: ProcessOrderFreshnessFastBurn
+      expr: |-
+        slo:bad_ratio:rate30s{slo="process-order-freshness"} > 0.144
+          and slo:bad_ratio:rate2m{slo="process-order-freshness"} > 0.144
+          and on() sum(increase(cnpg_orders_late_total[2m])) >= 10
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: process-order-freshness
+        journey: process-order
+        burn: fast
+      annotations:
+        summary: 'process-order is late: more than 14.4% of the orders due in the last 2 minutes weren''t
+          completed within 30 seconds. The promise in danger: An order is charged and completed soon after
+          it is placed.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/ProcessOrderFreshness.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
+    - alert: ProcessOrderFreshnessSlowBurn
+      expr: |-
+        slo:bad_ratio:rate2m{slo="process-order-freshness"} > 0.06
+          and slo:bad_ratio:rate12m{slo="process-order-freshness"} > 0.06
+          and on() sum(increase(cnpg_orders_late_total[12m])) >= 10
+      keep_firing_for: 15s
+      labels:
+        severity: page
+        slo: process-order-freshness
+        journey: process-order
+        burn: slow
+      annotations:
+        summary: 'process-order is late too often: more than 6% of the orders due in the last 12 minutes
+          weren''t completed within 30 seconds. The promise in danger: An order is charged and completed
+          soon after it is placed.'
+        runbook_url: https://github.com/manshubh/reliability-lab/blob/main/docs/runbooks/ProcessOrderFreshness.md
+        dashboard_url: http://localhost:3000/d/lab-journeys
   - name: view-order-availability
     rules:
     - record: slo:bad_ratio:rate30s

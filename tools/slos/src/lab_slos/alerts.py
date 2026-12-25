@@ -1,9 +1,10 @@
 """Turn the SLOs into Prometheus's rules, which warn when one is in danger.
 
-An SLO of 99.5% allows 0.5% of the answers to be bad: its error budget. The
-burn rate is the share that is bad, divided by the share that is allowed. At 1,
-the budget lasts exactly as long as the time it was made for. At 14.4, a
-month's is gone in two days.
+An SLO of 99.5% allows 0.5% of the answers to be bad: its error budget. (For an
+SLO about orders, read "order" for "answer", here and below.) The burn rate is
+the share that is bad, divided by the share that is allowed. At 1, the budget
+lasts exactly as long as the time it was made for. At 14.4, a month's is gone in
+two days.
 
 An alert fires while the burn rate is above its limit in two windows at once.
 The long one says that it matters: a single failure hardly moves it. The short
@@ -17,7 +18,7 @@ from typing import Any
 
 import yaml
 
-from lab_slos.files import Availability, Latency, Slo
+from lab_slos.files import Availability, Freshness, Latency, Slo
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,7 @@ def bad_ratio(slo: Slo, window: str) -> str:
     The other way round, a pod that is replaced takes its counts out of the
     sum, and rate() takes that for a restart and counts all the rest again.
 
-    With no traffic the share is 0/0, which is above no limit.
+    With no traffic, or no order due, the share is 0/0, which is above no limit.
     """
     match slo.indicator:
         case Availability():
@@ -116,6 +117,12 @@ def bad_ratio(slo: Slo, window: str) -> str:
                 "1 -\n"
                 f'  sum(rate({answers}_bucket{{{served},le="{slo.indicator.bucket}"}}[{window}]))\n'
                 f"  / sum(rate({answers}_count{{{served}}}[{window}]))"
+            )
+        case Freshness():
+            # Both counts come from one query, and are there from the start, at 0.
+            return (
+                f"sum(rate(cnpg_orders_late_total[{window}]))\n"
+                f"  / sum(rate(cnpg_orders_due_total[{window}]))"
             )
 
 
@@ -135,6 +142,8 @@ def _bad_answers(slo: Slo, window: str) -> str:
                 f"    - sum(increase({fast}[{window}]))\n"
                 "  )"
             )
+        case Freshness():
+            return f"sum(increase(cnpg_orders_late_total[{window}]))"
 
 
 def allowed(slo: Slo) -> Decimal:
@@ -174,16 +183,22 @@ def _alert(slo: Slo, burn: Burn) -> dict[str, Any]:
 
 def _summary(slo: Slo, burn: Burn, limit: Decimal) -> str:
     """Say what is wrong, first and in plain words, to somebody who was asleep."""
+    lately = f"in the last {burn.long.removesuffix('m')} minutes"
     match slo.indicator:
         case Availability():
             trouble = {"fast": "is failing", "slow": "fails too often"}
-            bad = "requests failed"
+            bad = f"its requests failed {lately}"
         case Latency():
             trouble = {"fast": "is slow", "slow": "is slow too often"}
-            bad = f"answers took over {slo.indicator.threshold_ms} ms"
+            bad = f"its answers took over {slo.indicator.threshold_ms} ms {lately}"
+        case Freshness():
+            trouble = {"fast": "is late", "slow": "is late too often"}
+            bad = (
+                f"the orders due {lately} weren't completed within "
+                f"{slo.indicator.threshold_seconds} seconds"
+            )
     return (
-        f"{slo.journey} {trouble[burn.name]}: more than {_plain(100 * limit)}% of its "
-        f"{bad} in the last {burn.long.removesuffix('m')} minutes. "
+        f"{slo.journey} {trouble[burn.name]}: more than {_plain(100 * limit)}% of {bad}. "
         f"The promise in danger: {slo.promise}"
     )
 

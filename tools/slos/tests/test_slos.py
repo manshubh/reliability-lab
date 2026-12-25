@@ -6,27 +6,29 @@ from pathlib import Path
 import pytest
 
 from lab_slos.cli import main
-from lab_slos.files import Availability, Latency, Slo, load
+from lab_slos.files import Availability, Freshness, Latency, Slo, load
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LATENCY = (FIXTURES / "slos" / "browse-latency.yaml").read_text()
+FRESHNESS = (FIXTURES / "slos" / "process-order-freshness.yaml").read_text()
+QUERIES = (FIXTURES / "queries.yaml").read_text()
 
 
 @pytest.fixture
 def slos(tmp_path: Path) -> Path:
-    """A copy of the fixtures: a folder of two good SLOs, and the files they must fit."""
+    """A copy of the fixtures: a folder of three good SLOs, and the files they must fit."""
     shutil.copytree(FIXTURES, tmp_path, dirs_exist_ok=True)
     return tmp_path / "slos"
 
 
 def check(slos: Path) -> int:
-    routes, gateway = slos.parent / "routes.yaml", slos.parent / "gateway.yaml"
-    return main(["check", str(slos), "--routes", str(routes), "--gateway", str(gateway)])
+    files = [f"--{name}={slos.parent / name}.yaml" for name in ("routes", "gateway", "queries")]
+    return main(["check", str(slos), *files])
 
 
 def test_good_files_pass(slos: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert check(slos) == 0
-    assert "2 files" in capsys.readouterr().out
+    assert "3 files" in capsys.readouterr().out
 
 
 def test_load_returns_typed_fields_sorted_by_name(slos: Path) -> None:
@@ -43,6 +45,13 @@ def test_load_returns_typed_fields_sorted_by_name(slos: Path) -> None:
             journey="browse",
             promise="The catalog is fast.",
             indicator=Latency(threshold_ms=250),
+            target_percent=99,
+        ),
+        Slo(
+            name="process-order-freshness",
+            journey="process-order",
+            promise="An order is completed soon.",
+            indicator=Freshness(threshold_seconds=30, judged_after_seconds=40),
             target_percent=99,
         ),
     ]
@@ -63,8 +72,8 @@ def test_load_returns_typed_fields_sorted_by_name(slos: Path) -> None:
         ("threshold_ms", "tresholds_ms", "indicator.threshold_ms is missing"),
         ("250", "250.5", "indicator.threshold_ms must be a whole number, not 250.5"),
         ("latency\n  t", "availability\n  t", "unknown field indicator.threshold_ms"),
-        ("type: latency", "type: speed", "must be one of availability, latency, not speed"),
-        ("  type: latency\n", "", "must be one of availability, latency, not None"),
+        ("type: latency", "type: speed", "one of availability, latency, freshness, not speed"),
+        ("  type: latency\n", "", "one of availability, latency, freshness, not None"),
         # Name and target
         ("name: browse-latency", "name: browse-speed", "the name in it is 'browse-speed'"),
         ("percent: 99", "percent: 100", "target_percent is 100. It must be from 95 to 99.7"),
@@ -91,6 +100,57 @@ def test_a_slip_is_refused(
     # Every message starts with the file it is about, and the good one has none.
     assert errors.startswith(str(slos / "browse-latency.yaml"))
     assert "browse-availability.yaml" not in errors
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("type: freshness", "type: freshnes", "freshness, not freshnes"),
+        ("  judged_after_seconds: 40\n", "", "indicator.judged_after_seconds is missing"),
+        ("seconds: 30", "seconds: 30.0", "indicator.threshold_seconds must be a whole number"),
+        ("seconds: 40", "seconds: 30", "judged_after_seconds is 30. It must be more than"),
+        # No route has this name either, but no request is made for it.
+        ("journey: process-order", "journey: proces-order", "it must be 'process-order'"),
+        # What the database counts
+        ("seconds: 30", "seconds: 20", "It has: 30 seconds"),
+        ("seconds: 40", "seconds: 45", "It has: 40 seconds"),
+    ],
+)
+def test_a_slip_about_orders_is_refused(
+    slos: Path, capsys: pytest.CaptureFixture[str], old: str, new: str, message: str
+) -> None:
+    assert FRESHNESS.count(old) == 1
+    (slos / "process-order-freshness.yaml").write_text(FRESHNESS.replace(old, new))
+    assert check(slos) == 1
+    (error,) = capsys.readouterr().err.splitlines()
+    assert error.startswith(str(slos / "process-order-freshness.yaml"))
+    assert message in error
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "messages"),
+    [
+        ("'30 seconds'", "'60 seconds'", ["threshold_seconds is 30"]),
+        ("'40 seconds'", "'30 seconds'", ["judged_after_seconds is 40"]),
+        # The number is there, but the query asks for something else.
+        ("- created_at > interval", "- created_at < interval", ["threshold_seconds is 30"]),
+        (
+            "    orders:\n",
+            "    others:\n",
+            ["threshold_seconds is 30", "judged_after_seconds is 40"],
+        ),
+    ],
+)
+def test_a_query_with_other_numbers_is_refused(
+    slos: Path, capsys: pytest.CaptureFixture[str], old: str, new: str, messages: list[str]
+) -> None:
+    assert QUERIES.count(old) == 1
+    (slos.parent / "queries.yaml").write_text(QUERIES.replace(old, new))
+    assert check(slos) == 1
+    errors = capsys.readouterr().err.splitlines()
+    for message, error in zip(messages, errors, strict=True):
+        assert message in error
+        assert "queries.yaml" in error
 
 
 def test_all_the_files_problems_come_at_once(
@@ -132,7 +192,7 @@ def test_an_empty_folder_is_refused(slos: Path, capsys: pytest.CaptureFixture[st
     assert "there is no SLO file here" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("missing", ["slos", "routes.yaml", "gateway.yaml"])
+@pytest.mark.parametrize("missing", ["slos", "routes.yaml", "gateway.yaml", "queries.yaml"])
 def test_a_missing_path_is_an_error(slos: Path, missing: str) -> None:
     (slos.parent / missing).rename(slos.parent / "elsewhere")
     with pytest.raises(SystemExit) as excinfo:

@@ -3,7 +3,8 @@
 Each test is a story about one SLO: 15 minutes of traffic without a single bad
 answer, and then something happens. promtool plays it to the lab's own rules,
 scrape by scrape, without a cluster. The requests are whole ones and as many as
-in the lab, because a journey with two of them a second is easily misjudged.
+in the lab, because a journey with two of them a second is easily misjudged. For
+process-order, the answers are orders, and a bad one is late.
 """
 
 import subprocess
@@ -17,12 +18,12 @@ from typing import Any
 import yaml
 
 from lab_slos.alerts import allowed, rules
-from lab_slos.files import Availability, Latency, Slo
+from lab_slos.files import Availability, Freshness, Latency, Slo
 
 # As often as the lab scrapes and evaluates.
 STEP = 5
-# Requests a second, as load/baseline.js sends them.
-RATES = {"browse": 32, "place-order": 6, "view-order": 2}
+# Requests a second, as load/baseline.js sends them, and the orders they place.
+RATES = {"browse": 32, "place-order": 6, "view-order": 2, "process-order": 6}
 # Before the trouble starts. Longer than the longest window.
 CALM = 15 * 60
 # With a target of 95%, the slow alert takes 3.6 minutes of a total outage.
@@ -108,14 +109,22 @@ def _stories(slo: Slo) -> dict[str, dict[str, Any]]:
         "one bad answer, and no other": _alone(slo, 1, fires=False),
         "nine bad answers, and no others": _alone(slo, 9, fires=False),
         "a dozen bad answers, and no others": _alone(slo, 12, fires=True),
-        "one of the two gateway pods is replaced": {
+    }
+    if isinstance(slo.indicator, Freshness):
+        stories["the replica takes over from the primary"] = {
+            "input_series": _failover(slo, rate),
+            # That no alert fires isn't enough: with a share that is wrong,
+            # none does either, because there aren't ten late orders.
+            "promql_expr_test": [_quiet_until(2 * CALM), _share_was_0(slo, CALM, 2 * CALM)],
+        }
+    else:
+        stories["one of the two gateway pods is replaced"] = {
             "input_series": _replaced_pod(slo, rate // 2),
             "promql_expr_test": [
                 _quiet_until(2 * CALM),
                 _expect(f"max_over_time(slo:bad_ratio:rate2m[{CALM}s]) > 0.01", 2 * CALM, []),
             ],
-        },
-    }
+        }
     if isinstance(slo.indicator, Latency):
         # The 503s are fast and the 504s slow, so that they would show if they
         # counted: as an alert, or as a share where there is none.
@@ -155,6 +164,25 @@ def _replaced_pod(slo: Slo, rate: int) -> list[dict[str, str]]:
     ]
 
 
+def _failover(slo: Slo, rate: int) -> list[dict[str, str]]:
+    """Return the series of two primaries, one after the other, 30 s apart.
+
+    Half of the orders were late once, long ago. Both pods count the same table,
+    so the new one starts at the old totals. If the pods were added up before
+    their rates are taken, the sum would double: a series that just ends, as
+    here, is still added for 5 minutes. (In the lab, Prometheus marks its end.)
+    """
+    counts = _count(rate, (2 * CALM, 0), start=(1800 * rate, 1800 * rate))
+    ends, starts = CALM // STEP, (CALM + 30) // STEP
+    return [
+        *_pod(slo, "orders-db-1", counts[:ends]),
+        *(
+            series | {"values": f"_x{starts} {series['values']}"}
+            for series in _pod(slo, "orders-db-2", counts[starts:])
+        ),
+    ]
+
+
 def _count(
     rate: int, *phases: tuple[int, Decimal | int], start: tuple[int, int] = (0, 0)
 ) -> Counts:
@@ -178,7 +206,11 @@ def _traffic(slo: Slo, counts: Counts) -> list[dict[str, str]]:
 
     One of the two pods has all the bad answers. And another journey is down all
     the time, which is no business of this SLO.
+
+    Orders are counted by the database instead, by one pod, and nothing else is.
     """
+    if isinstance(slo.indicator, Freshness):
+        return _pod(slo, "orders-db-1", counts)
     return [
         *_pod(slo, "a", [(good // 2, bad) for good, bad in counts]),
         *_pod(slo, "b", [(good - good // 2, 0) for good, _ in counts]),
@@ -187,7 +219,17 @@ def _traffic(slo: Slo, counts: Counts) -> list[dict[str, str]]:
 
 
 def _pod(slo: Slo, pod: str, counts: Counts) -> list[dict[str, str]]:
-    """Return a gateway pod's series for these answers, with every kind of good and of bad ones."""
+    """Return a pod's series for these answers, with every kind of good and of bad ones."""
+    if isinstance(slo.indicator, Freshness):
+        # Both are there from the start, even at 0.
+        totals = {"due": [good + bad for good, bad in counts], "late": [bad for _, bad in counts]}
+        return [
+            {
+                "series": f'cnpg_orders_{name}_total{{pod="{pod}"}}',
+                "values": " ".join(map(str, total)),
+            }
+            for name, total in totals.items()
+        ]
     # An order that was placed is a 201, and one that nobody knows a 404.
     good = {
         code: [(good + i) // 3 for good, _ in counts]
@@ -295,15 +337,27 @@ def _no_share_at(at: int) -> dict[str, Any]:
 
 def _share_is_0(slo: Slo, at: int) -> dict[str, Any]:
     """Expect the share of bad answers to be 0 in every window, which isn't the same as no data."""
-    labels = f'{{slo="{slo.name}",journey="{slo.journey}"}}'
     return _expect(
         '{__name__=~"slo:bad_ratio:.+"}',
         at,
         [
-            {"labels": f"slo:bad_ratio:rate{window}{labels}", "value": 0}
+            {"labels": f"slo:bad_ratio:rate{window}{_labels(slo)}", "value": 0}
             for window in ("30s", "2m", "12m")
         ],
     )
+
+
+def _share_was_0(slo: Slo, start: int, end: int) -> dict[str, Any]:
+    """Expect the share of bad answers in 2 minutes to have been 0 from start to end."""
+    return _expect(
+        f"max_over_time(slo:bad_ratio:rate2m[{end - start}s])",
+        end,
+        [{"labels": _labels(slo), "value": 0}],
+    )
+
+
+def _labels(slo: Slo) -> str:
+    return f'{{slo="{slo.name}",journey="{slo.journey}"}}'
 
 
 def _expect(expr: str, at: int, samples: list[dict[str, Any]]) -> dict[str, Any]:

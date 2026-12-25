@@ -1,8 +1,8 @@
 """Read the SLO files: one promise per file, its fields typed.
 
 `load` refuses everything that is wrong with the files themselves, so code
-that gets its SLOs from it never meets a half-written one. Whether the gateway
-can measure them is another question (see gateway.py).
+that gets its SLOs from it never meets a half-written one. Whether the lab can
+measure them is another question (see gateway.py and database.py).
 """
 
 from collections.abc import Iterator, Mapping
@@ -42,16 +42,30 @@ class Latency:
 
 
 @dataclass(frozen=True)
+class Freshness:
+    """Good: an order completed within `threshold_seconds`, out of those that are due.
+
+    An order is due once it was placed `judged_after_seconds` ago. Judged any
+    sooner, one that was completed in time could count as late, as a completion
+    shows only when its transaction has committed.
+    """
+
+    threshold_seconds: int
+    judged_after_seconds: int
+
+
+@dataclass(frozen=True)
 class Slo:
     """One promise, and how it is checked."""
 
     name: str
     # The name of its HTTPRoute (app/deploy/base/routes.yaml), which Prometheus
-    # turns into the `journey` label.
+    # turns into the `journey` label. No request is made for process-order, so
+    # that one has no route.
     journey: str
     promise: str
-    indicator: Availability | Latency
-    # The share of answers that must be good.
+    indicator: Availability | Latency | Freshness
+    # The share of answers, or of orders, that must be good.
     target_percent: float
 
 
@@ -74,6 +88,11 @@ _FIELDS = {
 _INDICATORS = {
     "availability": {"type": "text"},
     "latency": {"type": "text", "threshold_ms": "a whole number"},
+    "freshness": {
+        "type": "text",
+        "threshold_seconds": "a whole number",
+        "judged_after_seconds": "a whole number",
+    },
 }
 # Compared with type(), not isinstance(), to which True is a number too.
 _TYPES: dict[str, set[type]] = {
@@ -142,7 +161,16 @@ def _problems(file_name: str, fields: Any) -> Iterator[str]:
     if str(indicator.get("type")) not in _INDICATORS:
         yield f"indicator.type must be one of {', '.join(_INDICATORS)}, not {indicator.get('type')}"
         return
-    yield from _wrong_fields(indicator, _INDICATORS[indicator["type"]], prefix="indicator.")
+    if wrong := list(_wrong_fields(indicator, _INDICATORS[indicator["type"]], "indicator.")):
+        yield from wrong
+        return
+    if indicator["type"] == "freshness":
+        threshold, judged_after = indicator["threshold_seconds"], indicator["judged_after_seconds"]
+        if judged_after <= threshold:
+            yield (
+                f"indicator.judged_after_seconds is {judged_after}. It must be more than "
+                f"threshold_seconds, {threshold}: before that, no order can be late"
+            )
 
 
 def _wrong_fields(
@@ -159,16 +187,27 @@ def _wrong_fields(
 
 
 def _slo(fields: Mapping[str, Any]) -> Slo:
-    indicator = fields["indicator"]
     return Slo(
         name=fields["name"],
         journey=fields["journey"],
         promise=fields["promise"],
-        indicator=(
-            Latency(indicator["threshold_ms"]) if indicator["type"] == "latency" else Availability()
-        ),
+        indicator=_indicator(fields["indicator"]),
         target_percent=fields["target_percent"],
     )
+
+
+def _indicator(fields: Mapping[str, Any]) -> Availability | Latency | Freshness:
+    match fields["type"]:
+        case "availability":
+            return Availability()
+        case "latency":
+            return Latency(fields["threshold_ms"])
+        case "freshness":
+            return Freshness(fields["threshold_seconds"], fields["judged_after_seconds"])
+        case other:
+            # A type that is in _INDICATORS and not here. Taken for another one,
+            # it would get rules that watch the wrong thing, without an error.
+            raise NotImplementedError(f"no class for an indicator of type {other}")
 
 
 def _repeated(directory: Path, slos: list[Slo]) -> Iterator[str]:

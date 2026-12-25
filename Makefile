@@ -179,12 +179,15 @@ test: test-go test-slos test-python test-workflows test-dashboards test-alerts t
 test-go:
 	cd app && go test -race -count=1 ./...
 
-# Every SLO file is complete, its journey has a route, and its threshold is one
-# the gateway can measure. This comes before test-python, where the dashboards'
-# tests read the same files: a mistake in one is reported here, and plainly.
+# Every SLO file is complete, and the lab measures what it promises: the gateway
+# has the journey's route and counts the answers under its threshold, and the
+# database judges orders by the file's numbers. This comes before test-python,
+# where the dashboards' tests read the same files: a mistake in one is reported
+# here, and plainly.
 test-slos:
 	$(PY) slos check ../reliability/slos --routes ../app/deploy/base/routes.yaml \
-		--gateway ../platform/gateway/traefik-values.yaml
+		--gateway ../platform/gateway/traefik-values.yaml \
+		--queries ../platform/data/orders-db-queries.yaml
 
 test-python:
 	$(PY) pytest

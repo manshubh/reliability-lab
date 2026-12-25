@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from lab_slos.files import Latency, Slo
+from lab_slos.files import Freshness, Latency, Slo
 
 
 def check(directory: Path, slos: list[Slo], routes: Path, values: Path) -> Iterator[str]:
@@ -13,6 +13,9 @@ def check(directory: Path, slos: list[Slo], routes: Path, values: Path) -> Itera
     journeys = _journeys(routes)
     edges = _bucket_edges(values)
     for slo in slos:
+        # The database measures this one (see database.py).
+        if isinstance(slo.indicator, Freshness):
+            continue
         path = f"{directory / slo.name}.yaml"
         if slo.journey not in journeys:
             yield (

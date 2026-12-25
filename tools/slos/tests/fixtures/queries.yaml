@@ -1,0 +1,15 @@
+# As in platform/data/orders-db-queries.yaml, less what the check doesn't read.
+kind: ConfigMap
+data:
+  queries: |
+    orders_pending:
+      query: |
+        SELECT count(*) AS count FROM orders WHERE status = 'pending'
+    orders:
+      query: |
+        SELECT count(*) AS due_total,
+          count(*) FILTER (
+            WHERE completed_at IS NULL OR completed_at - created_at > interval '30 seconds'
+          ) AS late_total
+        FROM orders
+        WHERE created_at <= now() - interval '40 seconds'

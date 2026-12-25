@@ -9,7 +9,8 @@
 #   httproute-<namespace>-<route>-gw-<gateway ns>-<gateway>-ep-<entrypoint>-<rule index>-<hash of the match>
 # and that name is the `router` label on its metrics. It ignores rule names,
 # and the index and hash change whenever rules are added or edited. The route
-# name is the only stable part, so it is the journey's name in every SLO query.
+# name is the only stable part, so it is the journey's name in every SLO query
+# on those metrics.
 #
 # The routes add no filters, retries or timeouts: the request goes to the
 # service as it came, and the services own their timeouts.

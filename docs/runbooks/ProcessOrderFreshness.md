@@ -1,12 +1,12 @@
 # ProcessOrderFreshness
 
-`ProcessOrderFreshnessFastBurn` and `ProcessOrderFreshnessSlowBurn` are both [SEV2](../policies/severity.md), with the label `page`. Their SLO's file and their rules aren't in the repository yet. [The app](../app.md#the-schema-and-the-queue) explains the counts of late orders that they watch.
+`ProcessOrderFreshnessFastBurn` is [SEV2](../policies/severity.md), `ProcessOrderFreshnessSlowBurn` is [SEV2](../policies/severity.md), and both have the label `page`. See [the promise](../../reliability/slos/process-order-freshness.yaml) and [the rules](../../reliability/alerts/slos.yaml).
 
 ## What it means
 
 Orders are accepted, but too many aren't charged and completed in time. No request fails. Fast burn: a large share is late now. Slow burn: a smaller share has been late for minutes.
 
-**The alert comes late, and so does its end.** An order is judged 40 seconds after it was placed. So after the repair, the count of late orders climbs on until the waiting ones are done, and for up to 40 seconds more. That doesn't mean that the repair failed.
+**The alert comes late, and so does its end.** An order is judged 40 seconds after it was placed ([why](../app.md#the-schema-and-the-queue)). So after the repair, the count of late orders climbs on until the waiting ones are done, and for up to 20 seconds more. In two trials, the alert for a fast burn rang on for about a minute after the repair, and the one for a slow burn for about 2 minutes and 20 seconds. That doesn't mean that the repair failed.
 
 ## Who is affected
 

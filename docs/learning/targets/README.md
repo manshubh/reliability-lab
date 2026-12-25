@@ -10,7 +10,7 @@ How to say what "it works" means, how much may go wrong, and when that is worth 
 
 "The shop works" can't be checked. "99.5% of the orders placed are accepted" can. The sentence is the promise, and the number is a **service level objective (SLO)**. It counts what a user gets, not how the machines feel.
 
-**In this lab:** each promise is a small file, such as [`place-order-availability.yaml`](../../../reliability/slos/place-order-availability.yaml). The dashboards and the alerts are made from these files, so no number is written twice ([all of them](../../slos.md)).
+**In this lab:** each promise is a small file, such as [`place-order-availability.yaml`](../../../reliability/slos/place-order-availability.yaml). The dashboards and the alerts are made from these files, never written by hand ([all of them](../../slos.md)).
 
 ### 100% is the wrong target
 

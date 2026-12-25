@@ -16,7 +16,7 @@ You can already break the shop by hand. Here the payment provider refuses every 
 
 ![Animation of a recorded outage: the share of requests answered without an error stays at 100%, while orders waiting climb to 521 and the oldest waits 107 seconds, past its 30-second limit. Once the provider is back, the worker's retries clear the backlog.](docs/media/outage.gif)
 
-No customer saw an error, and no order was lost. But 433 of the 1,981 orders finished late, which counting failed requests would never show. So the lab will also set a target for how long an order may take.
+No customer saw an error, and no order was lost. But 433 of the 1,981 orders finished late, which counting failed requests would never show. So the lab also has [a target](docs/slos.md) for how long an order may take: 99% must be completed within 30 seconds.
 
 ## Try it
 

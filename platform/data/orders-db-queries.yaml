@@ -102,6 +102,10 @@ data:
       # can't give it: it knows only the orders that were completed, so with
       # no worker running, when every order is late, it says nothing.
       #
+      # The 30 s and the 40 s are a promise to users, and stand in its file
+      # too: reliability/slos/process-order-freshness.yaml. `make test` fails
+      # when the two files differ.
+      #
       # Neither count may ever fall, not even by one: Prometheus takes a
       # counter that falls for one that restarted from 0, and adds its whole
       # value again, as if that many orders had just been late. So an order

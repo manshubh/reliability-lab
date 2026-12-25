@@ -13,7 +13,7 @@
 # place order refuses an order without a key, places one with a key, and
 # gives the same order back for the same request; view order reads it back,
 # and is polled until the worker has charged and completed it, within 30 s,
-# the freshness SLO's threshold.
+# the threshold of the SLO process-order-freshness.
 #
 # `make smoke` runs it after platform/gateway/smoke.sh and before
 # platform/observability/smoke.sh, which then looks for this run's charges,
@@ -28,8 +28,8 @@ SELECTOR=app.kubernetes.io/part-of=reliability-lab
 PAYMENTS=/api/v1/namespaces/app/services/payments-sim:http/proxy
 ORDERS=/api/v1/namespaces/app/services/orders:http/proxy
 FAILURES=0
-# How long an order may take, from placed to completed: the freshness SLO's
-# threshold.
+# How long an order may take, from placed to completed: the threshold of the SLO
+# process-order-freshness.
 COMPLETION_DEADLINE_SECONDS=30
 
 pass() { echo "  ok    $*"; }

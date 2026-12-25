@@ -250,6 +250,15 @@ rules_problems() {
     <<<"$answer" 2>&1 >/dev/null)
 }
 
+# bad_ratio SLO: its share of bad answers in the last 12 minutes. NaN when there
+# is no such series, when there was nothing to judge, and when Prometheus
+# doesn't answer, which may pass.
+bad_ratio() {
+  local value
+  value=$(scalar "slo:bad_ratio:rate12m{slo=\"$1\"}") || value=""
+  echo "${value:-NaN}"
+}
+
 # A firing alert is an ALERTS series with alertstate="firing".
 #
 # That none fires says little about rules that couldn't: a limit from an older
@@ -263,8 +272,13 @@ rules_problems() {
 # own. A share only sees them because Prometheus counts a new counter from 0
 # (the flag created-timestamp-zero-ingestion in kube-prometheus-stack-values.yaml).
 # Otherwise it would be born at 1, never rise, and leave the SLO without a value.
+#
+# An SLO about orders judges each only some time after it was placed. On a lab
+# that nobody else uses, its share has no value before then, so it gets that
+# much longer. That it has one in the end proves the whole way, from an order
+# to the rule.
 check_alerts() {
-  local series alerts alert problems problem loaded="" file slo value start=$SECONDS
+  local series alerts alert problems problem loaded="" file slo value judged_after patience start=$SECONDS
   if ! series=$(prometheus "/federate?match%5B%5D=$(urlencode 'ALERTS{alertstate="firing"}')"); then
     fail "couldn't read the ALERTS series"
   else
@@ -286,16 +300,21 @@ check_alerts() {
   # An SLO's file has its name.
   for file in "$ROOT"/reliability/slos/*.yaml; do
     slo=$(basename "$file" .yaml)
-    value=$(scalar "slo:bad_ratio:rate12m{slo=\"$slo\"}") || value=""
-    while [ "$value" = NaN ] && [ $((SECONDS - start)) -lt "$DEADLINE_SECONDS" ]; do
+    value=$(bad_ratio "$slo")
+    judged_after=$(sed -n 's/^ *judged_after_seconds: \([0-9]*\).*/\1/p' "$file")
+    patience=$((DEADLINE_SECONDS + ${judged_after:-0}))
+    if [ "$value" = NaN ] && [ -n "$judged_after" ]; then
+      echo "  ...   $slo: waiting for this run's orders to be judged, ${judged_after}s after they were placed"
+    fi
+    while [ "$value" = NaN ] && [ $((SECONDS - start)) -lt "$patience" ]; do
       sleep 2
-      value=$(scalar "slo:bad_ratio:rate12m{slo=\"$slo\"}") || value=""
+      value=$(bad_ratio "$slo")
     done
-    # NaN when there is no such series, and when there were no requests.
-    case $value in
-      NaN | "") fail "$slo: slo:bad_ratio:rate12m has no value, so its alerts can't fire" ;;
-      *) pass "$slo: is measured (slo:bad_ratio:rate12m is $value)" ;;
-    esac
+    if [ "$value" = NaN ]; then
+      fail "$slo: slo:bad_ratio:rate12m has no value, so its alerts can't fire"
+    else
+      pass "$slo: is measured (slo:bad_ratio:rate12m is $value)"
+    fi
   done
 }
 

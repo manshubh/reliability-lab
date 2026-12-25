@@ -2,9 +2,9 @@
 #
 # Traefik is the lab's front door, and only a Gateway API implementation: it
 # serves the Gateway and HTTPRoutes in platform/gateway/ and nothing else.
-# Every user request passes through it, so its metrics are where the SLOs are
-# measured. Each setting below is a choice made for the lab, and says why; a
-# few restate a default, so the choice is visible here.
+# Every user request passes through it, so its metrics are where the SLOs about
+# requests are measured. Each setting below is a choice made for the lab, and
+# says why; a few restate a default, so the choice is visible here.
 
 image:
   registry: docker.io
@@ -106,8 +106,8 @@ additionalArguments:
 # with up to 45m of CPU each under that load. The requests cover that with
 # room to spare. The chart sets GOMEMLIMIT to 90% of the memory limit, so Go
 # collects garbage harder before the limit is reached. No CPU limit:
-# throttling would add latency at the gateway, which is where the SLOs are
-# measured.
+# throttling would add latency at the gateway, which is where the latency SLOs
+# are measured.
 resources:
   requests:
     cpu: 100m

@@ -5,7 +5,7 @@ import difflib
 import sys
 from pathlib import Path
 
-from lab_slos import alert_tests, alerts, gateway, loaded
+from lab_slos import alert_tests, alerts, database, gateway, loaded
 from lab_slos.files import Slo, SloError, load
 
 
@@ -13,7 +13,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="slos", description="What the lab promises its users.")
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser(
-        "check", help="check that every SLO file is complete and that the gateway can measure it"
+        "check", help="check that every SLO file is complete and that the lab can measure it"
     )
     write_alerts = commands.add_parser(
         "write-alerts", help="write the Prometheus rules that the SLO files ask for into FILE"
@@ -41,6 +41,13 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="the Traefik chart's values, with the histogram buckets a threshold must be in",
     )
+    check.add_argument(
+        "--queries",
+        metavar="FILE",
+        type=Path,
+        required=True,
+        help="the database exporter's queries, one of which counts the late orders",
+    )
     for command in (write_alerts, check_alerts):
         command.add_argument("file", metavar="FILE", type=Path, help="the rules' file")
     check_alerts.add_argument(
@@ -67,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.directory.is_dir():
         parser.error(f"no such folder: {args.directory}")
     if args.command == "check":
-        for file in (args.routes, args.gateway):
+        for file in (args.routes, args.gateway, args.queries):
             if not file.is_file():
                 parser.error(f"no such file: {file}")
 
@@ -78,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     match args.command:
         case "check":
-            return _check(args.directory, slos, args.routes, args.gateway)
+            return _check(args.directory, slos, args.routes, args.gateway, args.queries)
         case "write-alerts":
             args.file.write_text(alerts.render(slos), encoding="utf-8")
             print(f"wrote {args.file}")
@@ -87,13 +94,16 @@ def main(argv: list[str] | None = None) -> int:
             return _check_alerts(args.file, slos, args.promtool_files)
 
 
-def _check(directory: Path, slos: list[Slo], routes: Path, values: Path) -> int:
-    problems = list(gateway.check(directory, slos, routes, values))
+def _check(directory: Path, slos: list[Slo], routes: Path, values: Path, queries: Path) -> int:
+    problems = [
+        *gateway.check(directory, slos, routes, values),
+        *database.check(directory, slos, queries),
+    ]
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         return 1
-    print(f"slos: {len(slos)} files, and the gateway can measure every one")
+    print(f"slos: {len(slos)} files, and the lab can measure every one")
     return 0
 
 

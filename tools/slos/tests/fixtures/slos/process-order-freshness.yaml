@@ -1,0 +1,8 @@
+name: process-order-freshness
+journey: process-order
+promise: An order is completed soon.
+indicator:
+  type: freshness
+  threshold_seconds: 30
+  judged_after_seconds: 40
+target_percent: 99
