@@ -47,6 +47,8 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
 
 ## Mitigation
 
+Do only the step that a check sent you to. Look whether it worked before you try another.
+
 1. **Bring the pods back.**
 
 ```sh

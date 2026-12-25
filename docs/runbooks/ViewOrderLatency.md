@@ -49,6 +49,8 @@ max by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="app", co
 
 ## Mitigation
 
+Do only the step that a check sent you to. Look whether it worked before you try another.
+
 1. **Undo the change, once.** Name what changed: `deployment/api`, or both. If it doesn't help, go on: a second undo brings the change back.
 
 ```sh
