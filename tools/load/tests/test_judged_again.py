@@ -95,6 +95,7 @@ MADE_UP = [
     # What a recording holds besides.
     line("slo:bad_ratio:rate2m", [(2, 0), (7, 0)], slo="browse-latency"),
     line("node_memory_MemTotal_bytes", [(-3, 10**10), (182, 10**10)], instance="a"),
+    line("container_memory_working_set_bytes", [(-3, 10**8), (182, 10**8)], pod="etcd"),
 ]
 
 # Worked out by hand, from the numbers above: from the last reading up to second

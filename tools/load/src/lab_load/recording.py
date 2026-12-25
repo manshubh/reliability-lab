@@ -32,6 +32,9 @@ SOURCES = {
     # Was the lab slow, or the machine under it?
     "the nodes": '__name__=~"node_cpu_seconds_total|node_memory_MemAvailable_bytes|'
     'node_memory_MemTotal_bytes|kube_node_status_condition"',
+    # And who used it? Kubernetes and the monitoring run on the same machine. A
+    # pod is in there more than once: add up only what has container!="".
+    "the pods": '__name__=~"container_cpu_usage_seconds_total|container_memory_working_set_bytes"',
 }
 
 # When a series ends, such as an alert's, Prometheus stores a mark in it, and

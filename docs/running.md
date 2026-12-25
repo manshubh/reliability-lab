@@ -139,7 +139,7 @@ None of this is judged, and none of it changes the verdict. It is there for whoe
 
 ### What Prometheus measured, kept
 
-Prometheus's data goes with its pod. And next month, you may have a question that nobody has today. So at the end of a run, whatever came out of it, every sample is saved in `metrics.jsonl.gz`: all metrics of the namespaces `app` and `gateway`, k6's, the SLOs' rules and alerts, and the CPU, the memory and the state of the nodes. Only a run that was stopped has none. For 30 minutes, that made 2.8 million samples in 8,122 series, and a file of 6.3 MB.
+Prometheus's data goes with its pod. And next month, you may have a question that nobody has today. So at the end of a run, whatever came out of it, every sample is saved in `metrics.jsonl.gz`: all metrics of the namespaces `app` and `gateway`, k6's, the SLOs' rules and alerts, the CPU, the memory and the state of the nodes, and the CPU and the memory of every pod. Only a run that was stopped has none. For 30 minutes, that is about 2.8 million samples in 8,300 series, and a file of 6.5 MB.
 
 To ask it something, open it in a Prometheus of its own, which needs no lab:
 

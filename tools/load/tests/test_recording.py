@@ -41,10 +41,15 @@ KEPT = [
     series("node_memory_MemAvailable_bytes", ["7229198848"], instance="a:9100"),
     series("node_cpu_seconds_total", ["12.5"], instance="a:9100", mode="idle"),
     series("kube_node_status_condition", ["1"], node="a", condition="Ready", status="true"),
+    # The first is one of the app's too, the others only one of the pods'.
+    series("container_cpu_usage_seconds_total", ["1.5", "1.75"], namespace="app", pod="api"),
+    series("container_cpu_usage_seconds_total", ["9.5"], namespace="monitoring", pod="loki"),
+    series("container_memory_working_set_bytes", ["4096"], namespace="kube-system", pod="etcd"),
 ]
 OTHERS = [
     series("prometheus_build_info", ["1", "1"], namespace="monitoring"),
     series("node_load1", ["1", "1"], instance="a:9100"),
+    series("container_threads", ["8"], namespace="monitoring", pod="loki"),
 ]
 
 
@@ -76,7 +81,7 @@ def test_every_sample_since_then_is_kept_as_it_was(prometheus: Prometheus, tmp_p
     size = save(prometheus, file, SINCE)
     kept = {json.dumps(line["metric"], sort_keys=True): line["values"] for line in KEPT}
     assert read(file) == kept
-    assert size.startswith("11 series, 25 samples, ")
+    assert size.startswith("14 series, 29 samples, ")
     assert [path.name for path in tmp_path.iterdir()] == [file.name]
 
 
