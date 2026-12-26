@@ -103,11 +103,16 @@ additionalArguments:
 
 # Measured on the lab cluster (the kubelet's working set): 28-45 MiB per pod,
 # idle and while the two pods served 430-460 requests a second between them,
-# with up to 45m of CPU each under that load. The requests cover that with
-# room to spare. The chart sets GOMEMLIMIT to 90% of the memory limit, so Go
-# collects garbage harder before the limit is reached. No CPU limit:
-# throttling would add latency at the gateway, which is where the latency SLOs
-# are measured.
+# with up to 45m of CPU each under that load. Open connections take more
+# memory than requests do: the baseline load sends 40 a second, but k6 holds
+# 840 connections, about half of them to each pod. A pod then took 59-63 MiB on
+# GitHub's runners and up to 74 on a laptop. After the gateway had been away
+# for a minute, 595 connections went to one pod at once, which took 104 MiB.
+# The last two are more than the memory request, which a pod may exceed as long
+# as its node has memory to spare, and less than the limit. The chart sets
+# GOMEMLIMIT to 90% of that limit, so Go collects garbage harder before it is
+# reached. No CPU limit: throttling would add latency at the gateway, which is
+# where the latency SLOs are measured.
 resources:
   requests:
     cpu: 100m

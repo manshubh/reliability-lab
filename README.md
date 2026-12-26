@@ -67,7 +67,7 @@ Metrics show that something is wrong, alerts tell somebody, and logs help to fin
 | Load | k6 | `load/` | [The baseline load](docs/running.md#the-baseline-load) |
 | Cluster and CI | kind, Helm, GitHub Actions | `platform/cluster/`, `.github/workflows/` | [Running the lab](docs/running.md) |
 
-At rest, all of it takes about 4 GB of memory, so it fits on a free GitHub runner ([measurements](docs/budget.md)).
+All of it takes about 4 GB of memory at rest, and about 5 GB under load, so it fits on a free GitHub runner ([measurements](docs/budget.md)).
 
 ## Finding the cause
 

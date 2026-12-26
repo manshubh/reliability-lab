@@ -95,8 +95,9 @@ spec:
       shared_buffers: 128MB
 
   # Measured on the lab cluster (the kubelet's working set and CPU use, as
-  # Prometheus records them): idle, 48-49 MiB and 4-8m of CPU per instance,
-  # or 65-78 MiB and 8-11m with Prometheus scraping it every 5 s.
+  # Prometheus records them): idle, 48-49 MiB and 4-8m of CPU per instance.
+  # With Prometheus scraping it every 5 s, the primary takes 81-89 MiB and
+  # 19-47m, and the replica 56-62 MiB and 18-36m.
   # Under pgbench (8 clients, 3,700 transactions a second), the primary used
   # up to 760m of CPU and the replica 230m, and memory that isn't page cache
   # peaked at 190 MiB: 145 MiB of shared memory (the shared buffers) and 42
