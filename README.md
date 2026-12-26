@@ -6,7 +6,7 @@ Reliability Lab runs a small shop on Kubernetes, breaks it on purpose, and check
 
 **The goal.** Every night, a CI job builds a throwaway cluster, runs a set of failure experiments, and grades each one against targets (SLOs) set in advance. A change that makes the shop less resilient fails the run, the way a bug fails a unit test.
 
-**Where it is today.** The shop, its monitoring and the one-command setup work, on a laptop and in GitHub Actions. The targets come next, then the experiments ([roadmap](#roadmap)).
+**Where it is today.** The shop and its monitoring work, on a laptop and in GitHub Actions, and [seven targets](docs/slos.md) say what users can count on. The lab kept all seven in eleven of [twelve runs](docs/slos.md#what-the-targets-rest-on) of 30 minutes, among them all ten on GitHub's runners. One of the two on a laptop broke one. The experiments come next ([roadmap](#roadmap)).
 
 **Here to learn?** Every part of this lab is also a lesson: [let's learn](#lets-learn).
 
@@ -97,8 +97,8 @@ More topics arrive as the lab grows: [what's coming](docs/learning/README.md#com
 
 - [x] One entry point, and every file checked on every pull request
 - [x] The shop and its monitoring
-- [ ] **Next:** targets (SLOs), alerts when they are at risk, and runbooks
-- [ ] Experiments as data files, a runner that grades them, and a report
+- [x] Targets (SLOs), alerts when they are at risk, and runbooks
+- [ ] **Next:** experiments as data files, a runner that grades them, and a report
 - [ ] An agent that finds the cause of an incident, and is scored on it
 - [ ] Nightly runs and a public site with the history
 - [ ] Gradual rollouts that undo a bad release on their own
