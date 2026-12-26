@@ -13,7 +13,7 @@ The [dashboards](observability.md#dashboards) and the [alerts](#from-a-promise-t
   - `type: availability`: every answer counts, and all but the 5xx are good. A 4xx is good: the request was wrong, not the system. A request that the lab turns away with a 503 is bad: the user wasn't served.
   - `type: latency`: only the answers that aren't a 5xx count, and those that took less than `threshold_ms` are good. A failure is often the fastest answer there is: when no `api` pod is left, the gateway answers 503 at once, and with those counted, an outage would look like a very fast system. So a failure counts once, against availability, and in a total outage the latency SLO has nothing to measure.
   - `type: freshness`: only the orders placed at least `judged_after_seconds` ago count, and those that were completed within `threshold_seconds` are good. One that is completed later stays bad. The two numbers differ because a completion shows only once the database has committed it, for which the worker allows up to 10 seconds. Judged at 30 seconds, an order could be called late, and turn out to have been in time.
-- `target_percent`: how many of those must be good, in percent. The targets are starting points, to be confirmed by measuring the lab under [the baseline load](running.md#the-baseline-load).
+- `target_percent`: how many of those must be good, in percent. [Twelve runs](#what-the-targets-rest-on) show how well the lab keeps them.
 
 `make test` refuses a file that:
 
@@ -43,6 +43,8 @@ The burn rate has to be above the limit in both windows. The long one says that 
 
 And the long window has to hold about ten bad answers. At night, or when nobody but you uses the lab, a single failure is a large share of all there is, and would get somebody out of bed. Under the baseline load this changes nothing: there, it takes about 17 failures in a row to fire an alert, on the journey with the fewest requests. It is about ten because Prometheus estimates the number. Of the first failures ever, five at once can be enough.
 
+**The ten can be left over from before.** They are counted in the long window. So for 12 minutes after an incident, the slow alert has them already, and on a quiet lab a single failure rings it again. Tried: 8 minutes after an outage of 108 seconds, with nobody using the lab, one failed request rang it 6 seconds later, for 2 min 20 s. Under the baseline load it takes more than one, as a single failure is a small share there. The cure would be worse: with ten needed in the short window too, the slow alert would stay silent while 3% of the `view-order` requests fail. In 2 minutes, those are only 7.
+
 **An example.** Of the orders placed, 99.5% must be accepted, so 0.5% may fail. The fast alert's limit is then 14.4 × 0.5% = 7.2% of the requests, and the slow one's is 6 × 0.5% = 3%. With 6 orders a second, as [the baseline load](running.md#the-baseline-load) sends them:
 
 | Orders that fail | Burn rate | The fast alert fires after | The slow one fires after |
@@ -55,10 +57,31 @@ And the long window has to hold about ten bad answers. At night, or when nobody 
 
 The times are Prometheus's own, worked out by its test tool for a system that never failed before. When an outage of a few minutes is over, the fast alert ends after 40 s and the slow one after 2 min 10 s. The last 15 s of that are on purpose (`keep_firing_for`). Alertmanager looks for changes every 10 s, and misses an alert that ends and comes back in between. Held for 15 s, an alert that hovers around its limit does that about a third as often.
 
+**On the lab,** a total outage rang after 19 seconds, not after 10. The faults below were made by hand on 24 and 25 December 2026, under the baseline load: a single try each, on a laptop, so the times are examples. The clock runs from the command that broke something, or repaired it, until [the alert sink](observability.md#alerts) had the alert, or its end.
+
+| What broke | Fast alert after | Slow alert after | Fast one ended after | Slow one ended after |
+| --- | ---: | ---: | ---: | ---: |
+| `api` is gone, for 108 s | 19 s | 29 to 34 s | 50 s | 2 min 15 s to 2 min 21 s |
+| `worker` is gone, for 97 s | 62 s | 92 s | 55 s | 2 min 24 s |
+| `payments-sim` is gone, for 5 min | 75 s | 100 s | 64 s | 2 min 29 s |
+| `payments-sim` refuses 45% of the charges, for 12 min | never | 9 min | | 1 min 50 s |
+| `payments-sim` refuses 30% of the charges, for 14 min | never | never | | |
+| The database fails over | never | never | | |
+| The gateway is gone, for 60 s | 32 s ([an alert of its own](#when-nobody-answers)) | has none | 52 s | |
+
+- **Without `api`,** every journey fails, so three fast alerts rang, and three slow ones.
+- **A refused charge is tried again,** so few orders are late: one in 11 when 45% are refused, and one in 37 when 30% are. Those are burn rates of about 9 and 2.7.
+- **The failover** made 42 requests fail, at most 1.8% of a journey's in 2 minutes.
+- **One alert rang for another reason.** When `payments-sim` was stopped, the laptop's disk happened to be slow for some minutes. So orders were slow to place, and `PlaceOrderLatencyFastBurn` rang too.
+
+To try some of them, start `make baseline`, and take the commands at the end of the runbooks for [`api`](runbooks/BrowseAvailability.md#related-experiments), [`worker`](runbooks/ProcessOrderFreshness.md#related-experiments) and [the gateway](runbooks/RequestsUnanswered.md#related-experiments), or those that make [`payments-sim`](learning/queues/README.md#try-it) refuse every charge.
+
+**Why not shorter windows, which ring sooner?** A healthy lab can't tell: in [the twelve runs](#what-the-targets-rest-on), no alert would have fired with windows of a quarter, half or twice the size either. Recordings of faults can. With a quarter of the size, the failover in the table would have paged somebody, although it was over by itself within seconds. With half the size, a slower one would have, of almost 6 seconds. With these windows, neither did. The price is paid in a slow fire: when one order in 11 is late, the slow alert takes 9 minutes, and with half the size it would take 5. The recordings of the faults aren't published, so this and the times in the table can't be checked, only tried again.
+
 What the alerts can't see:
 
-- **A slow leak.** At the burn rate in the table's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and no alert says so. Production has a third one for that, with a window of days. In the lab, [a baseline run](running.md#did-the-lab-keep-its-promises) does: at its end, a burn rate of 0.1 is already too much.
-- **A late order, before it is judged.** That takes 40 seconds, whatever happened to it. With no worker left, after a quarter of an hour of the baseline load, the fast alert fired after 62 seconds and the slow one after 92. After only a minute of traffic, the slow one came first, after 53: its 12 minutes were nearly empty.
+- **A slow leak.** At a burn rate of 5, as in the example's last row, a month's budget is gone in six days (in the lab, a day's in under five hours), and no alert says so. Production has a third one for that, with a window of days. In the lab, [a baseline run](running.md#did-the-lab-keep-its-promises) does: at its end, a burn rate of 0.1 is already too much. When `payments-sim` refused 30% of the charges for 14 minutes, no alert rang, but the run was judged broken, at a burn rate of 2.0: 137 of 6,798 orders were late.
+- **A late order, before it is judged.** That takes 40 seconds, whatever happened to it, so no alert about late orders can come sooner. After only a minute of traffic, the slow one came first when the worker was gone, after 53 seconds: its 12 minutes were nearly empty.
 - **An order that is gone.** The late orders are counted among those in the database. A failover [can lose the last ones](database.md), and an order that was lost is neither due nor late.
 - **A handful of failures.** That is the price of the ten: a shop with one customer an hour never pages anybody, even if it turns away every one of them. There are too few to judge.
 - **No traffic at all.** Then there is nothing to judge, and none of them fires. That includes a gateway that is gone, as it can't count the requests it never got. An alert that was ringing ends then too, although the trouble got worse. Only the users' side still shows it, and has [an alert of its own](#when-nobody-answers).
@@ -74,12 +97,79 @@ Each alert has the labels `severity` (always `page`: users feel it now), `slo`, 
 `RequestsUnanswered` is written by hand, not by `make alerts`, and is the only alert that asks the users: k6, while [the baseline load](running.md#the-baseline-load) runs. It counts the requests that got no answer in 20 seconds, not even an error. It fires when they are more than 7.2% of all requests in the last 30 seconds and in the last 2 minutes, and at least ten: the limits of the fast alert in the example above.
 
 - **An error doesn't count.** It is an answer, and has its alerts already. When `api` is gone, six of those ring, and a seventh would tell nobody anything new.
-- **It comes late.** When requests are refused at once, it fires after 15 seconds. When they hang, it takes half a minute, as k6 waits for 20 seconds. In the recordings of two runs in which the gateway was gone, for 20 and for 60 seconds, it fires after 32 and 31. So an outage of 20 seconds is over by then, or nearly.
+- **It comes late.** When requests are refused at once, it fires after 15 seconds. When they hang, it takes half a minute, as k6 waits for 20 seconds. In the recordings of two runs in which the gateway was gone, for 20 and for 60 seconds, it fires after 32 and 31, and on the lab, it did after 32. So an outage of 20 seconds is over by then, or nearly.
 - **Without k6, it is silent,** whatever happens. A real shop has a small robot customer for this, which never sleeps. The lab has one only while a run lasts.
 - **It needs the way into the lab.** k6 reports to Prometheus through the lab's control plane, so when that is gone, its reports are lost with its requests, and nothing rings.
 - **A small journey can stay silent.** The share is that of all requests together, and `view-order` sends only 5% of them: if all of its requests go unanswered, and no others, nothing rings.
 
 Its tests are in `tools/slos/tests/test_requests_unanswered.py`.
+
+## What the targets rest on
+
+99.5% isn't a measurement. It was chosen, like the other targets, as this shop has no real users to ask. The alerts set a limit: above 99.7%, they couldn't work. What can be measured is whether the lab keeps its promises, and with how much room.
+
+So on the evening of 25 December 2026 (UTC), the lab was built twelve times from commit `8057230`, and had [the baseline load](running.md#the-baseline-load) for 30 minutes each time: ten times on GitHub's runners, five of them x64 and five arm64, and twice on a laptop. A healthy run may use up only a tenth of what a promise allows, which is a burn rate of 0.1.
+
+**Eleven of the twelve runs kept all seven promises. The twelfth, `mac-1` on the laptop, broke one.** 4 of its 3,477 `view-order` answers took over 250 ms. The target of 99% allows 34 of them, and a tenth of that is 3. Two more promises were close, at burn rates of 0.095 and 0.086, and one order failed. None of the 15 alerts fired in any run.
+
+All slow answers of that run came in two short pauses, 14 seconds apart. The first began a second after the laptop's dark screen was woken, and between the two, the screen went off and was woken again. So the laptop, and not the lab, is the likely cause. That isn't proved: it happened only once.
+
+The run counts all the same. The rule, fixed before the first one, was that a lab counts if it got its traffic, and is replaced if it never got any. None had to be, and no other run of 30 minutes was made from this commit.
+
+| Promise | Target | Judged | Bad | Highest burn rate on GitHub | Highest burn rate on the laptop |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `browse-availability` | 99.5% | 667,293 | 0 | 0.000 | 0.000 |
+| `browse-latency` | 99% | 667,293 | 54 | 0.001 | 0.095 |
+| `place-order-availability` | 99.5% | 125,098 | 1 | 0.000 | 0.019 |
+| `place-order-latency` | 99% | 125,114 | 9 | 0.000 | 0.086 |
+| `process-order-freshness` | 99% | 124,848 | 0 | 0.000 | 0.000 |
+| `view-order-availability` | 99.5% | 41,695 | 0 | 0.000 | 0.000 |
+| `view-order-latency` | 99% | 41,695 | 5 | 0.000 | **0.115** |
+
+"Judged" are the answers or orders of all twelve runs, without [each first minute](running.md#did-the-lab-keep-its-promises). Burn rates are rounded down, as on the runs' own pages. `place-order` has two totals because failures are counted by the gateway and by the users, and the worse count is taken: in `mac-1`, that was the users', with 16 orders fewer.
+
+| Run | Processor | Busy cores | Slowest answer | Highest burn rate |
+| --- | --- | ---: | ---: | ---: |
+| x64-1 | AMD EPYC 9V74 (Azure) | 0.61 | 398 ms | 0.000 |
+| x64-2 | Intel Xeon Platinum 8573C (Azure) | 0.59 | 80 ms | 0.000 |
+| x64-3 | Intel Xeon Platinum 8573C (Azure) | 0.62 | 130 ms | 0.000 |
+| x64-4 | AMD EPYC 9V74 (Azure) | 0.56 | 469 ms | 0.000 |
+| x64-5 | Intel Xeon 6975P-C (AWS) | 0.44 | 24 ms | 0.000 |
+| arm64-1 | Neoverse-N2 (Azure) | 0.54 | 74 ms | 0.000 |
+| arm64-2 | Neoverse-N2 (Azure) | 0.53 | 65 ms | 0.000 |
+| arm64-3 | Neoverse-N2 (Azure) | 0.70 | 256 ms | 0.001 |
+| arm64-4 | Neoverse-N2 (Azure) | 0.63 | 75 ms | 0.000 |
+| arm64-5 | Neoverse-N2 (Azure) | 0.58 | 90 ms | 0.000 |
+| mac-1 | Apple M5 | 0.52 | 2,240 ms | **0.115** |
+| mac-2 | Apple M5 | 0.52 | 320 ms | 0.028 |
+
+Busy cores are [averages of the whole machine](running.md#what-it-ran-on). On the laptop, the load generator isn't in them.
+
+### How much room is left
+
+- **The alerts** had plenty. They look at the burn rate of some minutes, not of the whole run. The fast ones fire above 14.4, and came to 1.75 at most. The slow ones fire above 6, and came to 0.28. Both were in `mac-1`: on GitHub, it was 0.03 and 0.01. No request went [without any answer](#when-nobody-answers).
+- **Reading is much faster than promised.** On GitHub, `browse` and `view-order` would have kept a limit of 25 ms, too, instead of 250.
+- **Placing an order isn't.** With 250 ms instead of 500, one of the ten runs on GitHub, `x64-4`, would have broken the promise: 11 of its orders took longer, and 10 are a tenth of what is allowed. There and on `x64-1`, the databases waited longer for the disk than on the other eight, and so did the orders.
+
+The targets stay as they are, although one run of twelve missed one. A target says what users need, not what a machine can do on a good day. And on GitHub's runners, where the lab is meant to run, all ten kept them with room to spare. That room is for [the experiments](../README.md#roadmap), which will break things on purpose.
+
+### What twelve runs prove, and what they don't
+
+Not one `view-order` request failed, but that doesn't mean that none can. If none of n requests fails, the true share of failures is under 3/n, with a confidence of 95% ([the rule of three](https://en.wikipedia.org/wiki/Rule_of_three_(statistics))). In one run, about 3,480 of them are judged, so up to 0.086% could still fail: a burn rate of 0.17, which is too much. The 41,695 of all twelve bring it down to 0.014.
+
+This is true for failures that come one by one. Real ones come in bunches, as on the laptop. While a lab stands still, every journey is slow, so the limit for speed leaves a run about 1.7 seconds of that: 0.1% of its 29 judged minutes. Two short pauses used them up. So the runs show how the lab does under this traffic when nobody breaks anything. They say little about a bad day, and nothing about a whole month or ten times as many users.
+
+### Judge them yourself
+
+[A release on GitHub](https://github.com/manshubh/reliability-lab/releases/tag/baselines-2026-12) has all twelve: each run's page, its commit and machine, what k6 counted, and [what Prometheus measured](running.md#what-prometheus-measured-kept). It is locked: nobody can change its files any more. To judge them again, you need `make tools` and GitHub's own tool, `gh`, but no lab:
+
+```sh
+gh release download baselines-2026-12 --repo manshubh/reliability-lab --dir evidence/baselines
+(cd evidence/baselines && shasum -a 256 -c SHA256SUMS && for f in *.tar.gz; do tar xzf "$f"; done)
+make judge-baselines RUNS="evidence/baselines/*64-? evidence/baselines/mac-?"
+```
+
+The last command prints [a row for each run](running.md#kept-runs-side-by-side), judged by the targets in your `reliability/slos`.
 
 ## When a promise is in danger
 
