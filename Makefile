@@ -359,6 +359,16 @@ judge-baselines: | require-tools ## Judge kept baseline runs again, by the SLO f
 	@if [ -z "$(RUNS)" ]; then echo 'Say which runs: make judge-baselines RUNS="evidence/<run> evidence/<run>"' >&2; exit 1; fi
 	@cd tools && exec uv run --locked load judge $(abspath $(RUNS)) --slos "$(CURDIR)/reliability/slos"
 
+# Which experiment, and which of its variants. Taken from the environment, as
+# MINUTES is. It reads files only, so this needs no lab.
+EXP ?=
+VARIANT ?=
+export EXP VARIANT
+.PHONY: show
+show: | require-tools ## Print everything that an experiment would do, second by second, without doing it (EXP=e03, VARIANT=)
+	@if [ -z "$$EXP" ]; then echo "Say which experiment: make show EXP=e03" >&2; exit 1; fi
+	@$(PY) gameday show ../experiments "$$EXP" --variant "$$VARIANT" $(EXPERIMENT_NAMES)
+
 plan: ## Write plan.json: the experiment groups to run
 gameday: ## Run experiments on the current cluster (GROUP=, EXP=, VARIANT=)
 report: ## Build the results file, report and trends from evidence

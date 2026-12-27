@@ -172,6 +172,10 @@ def test_a_slip_is_refused(tmp_path: Path, old: str, new: str, fragments: list[s
         ("below: 10%", "below: 0%", "nothing is ever less than 0"),
         (CALLS, "orders-pending, below: 0", "nothing is ever less than 0"),
         # Times that don't fit
+        (FAULT, FAULT.replace("3m", "119s"), "Make the fault last 2m or longer"),
+        ("for: 30s", "for: 45s", "Prometheus records no burn rate over that time. Take 30s or 2m"),
+        ("within: 90s", "within: 301s", "no run waits for longer than 5m after the repair"),
+        (LOST, "orders-pending, back_within: 6m", "no run waits for longer than 5m"),
         # The rate of the calls looks 30 s back.
         ("from: 30s", "from: 150s", "the first reading would come 3m after the fault's start"),
         # Limits of the wrong kind

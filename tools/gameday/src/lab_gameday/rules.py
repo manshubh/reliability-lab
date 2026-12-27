@@ -7,6 +7,7 @@ changes nothing. It would pass every time, and look like proof.
 
 from collections.abc import Iterable, Iterator
 
+from lab_gameday.checks import PEAK_WINDOW_SECONDS, SETTLED_SECONDS
 from lab_gameday.measures import MEASURES, Unit
 from lab_gameday.model import (
     STANDARD_CHECKS,
@@ -25,6 +26,10 @@ from lab_gameday.model import (
     one_of,
     spelled,
 )
+from lab_gameday.translate import RECOVERY_SECONDS
+
+# The times over which Prometheus records burn rates, but for the 12 minutes.
+_WINDOWS = (SETTLED_SECONDS, PEAK_WINDOW_SECONDS)
 
 # How a limit is written, for a measure in each unit.
 _WRITTEN: dict[Unit, tuple[str, str]] = {
@@ -91,6 +96,14 @@ def _of_check(
     match check:
         case SloCheck():
             yield from _of_burn("burn_below", check.burn_below, check.slo, names)
+            if lasts < PEAK_WINDOW_SECONDS:
+                window = spelled(PEAK_WINDOW_SECONDS)
+                yield (
+                    f"burn_below is for a burn rate over {window}, which doesn't fit into a fault "
+                    f"of {spelled(lasts)}. Make the fault last {window} or longer"
+                )
+        case RecoveredCheck():
+            yield from _of_wait("within", check.recovered.within)
         case MeasureCheck():
             yield from _of_measure(check, when, lasts)
 
@@ -107,10 +120,23 @@ def _of_burn(field: str, burn: float, slo: str, names: Names) -> Iterator[str]:
 
 def _of_abort(abort: Abort, lasts: float, names: Names) -> Iterator[str]:
     yield from _of_burn("burn_above", abort.burn_above, abort.slo, names)
-    if abort.lasting >= lasts:
+    if abort.lasting not in _WINDOWS:
+        yield (
+            f"for is {spelled(abort.lasting)}, but Prometheus records no burn rate over that time. "
+            f"Take {' or '.join(map(spelled, _WINDOWS))}"
+        )
+    elif abort.lasting >= lasts:
         yield (
             f"for is {spelled(abort.lasting)}, and only then does the abort look. The fault lasts "
             f"{spelled(lasts)}, so nothing would be stopped. Write less"
+        )
+
+
+def _of_wait(field: str, seconds: float) -> Iterator[str]:
+    if seconds > RECOVERY_SECONDS:
+        yield (
+            f"{field} is {spelled(seconds)}, but no run waits for longer than "
+            f"{spelled(RECOVERY_SECONDS)} after the repair. Write less"
         )
 
 
@@ -124,6 +150,7 @@ def _of_measure(check: MeasureCheck, when: str, lasts: float) -> Iterator[str]:
             "a limit while the fault is on, a result once it is over"
         )
         return
+    yield from _of_wait("back_within", check.back_within or 0)
     if not measure.query and (check.of or check.start or check.back_within):
         yield (
             f"of, from and back_within can't be used with {check.measure}, "

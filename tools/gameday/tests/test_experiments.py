@@ -6,9 +6,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from lab_gameday.checks import PEAK_WINDOW_SECONDS, SETTLED_SECONDS
 from lab_gameday.files import load, read_names
 from lab_gameday.measures import MEASURES
-from lab_gameday.model import Crash, Delay, Experiment
+from lab_gameday.model import Crash, Delay, Experiment, spelled
 
 REPO = Path(__file__).parents[3]
 EXPERIMENTS = {
@@ -54,6 +55,12 @@ def test_the_delay_hits_everybody_who_asks_the_database() -> None:
 def test_what_a_run_keeps_of_an_experiment_can_be_read_back(experiment: Experiment) -> None:
     kept = experiment.model_dump(mode="json", by_alias=True)
     assert Experiment.model_validate(kept) == experiment
+
+
+def test_prometheus_records_the_burn_rates_that_are_judged() -> None:
+    rules = (REPO / "reliability/alerts/slos.yaml").read_text()
+    for window in (SETTLED_SECONDS, PEAK_WINDOW_SECONDS):
+        assert f"record: slo:bad_ratio:rate{spelled(window)}\n" in rules
 
 
 def test_a_pool_has_as_many_connections_as_the_limits_assume() -> None:

@@ -72,7 +72,11 @@ files = [
 addopts = ["--strict-markers", "--import-mode=importlib"]
 # Importing the Grafana SDK's builder for classic dashboards says to prefer the
 # newer schema v2. Classic is a choice (see lab_dashboards/generate.py).
-filterwarnings = ["ignore:Prefer using dashboardv2.Dashboard:DeprecationWarning"]
+filterwarnings = [
+  "ignore:Prefer using dashboardv2.Dashboard:DeprecationWarning",
+  # Chaos Toolkit's addon asks for the time in a way that Python will drop.
+  "ignore:datetime.datetime.utcnow:DeprecationWarning:chaosaddons.controls.safeguards",
+]
 testpaths = [
   "alert-sink/tests",
   "budget/tests",

@@ -5,6 +5,8 @@ version = "0.1.0"
 description = "The lab's experiments: reads their files, breaks the running lab as they say, and judges what happened."
 requires-python = ">=3.14,<3.15"
 dependencies = [
+  "chaostoolkit-addons>=0.12.0",
+  "chaostoolkit-lib>=1.45.1",
   "lab-slos",
   "pydantic>=2.14",
   "pyyaml>=6.0",
