@@ -3,7 +3,8 @@
 # release with the cluster (through the helm-diff plugin) and upgrades it
 # only if it would change, so running it again does nothing.
 #
-# Chart versions are pinned here. Each release's values file pins the images.
+# Chart versions are pinned here, except for Chaos Mesh's (see its release).
+# Each release's values file pins the images.
 helmDefaults:
   # Never act on whichever cluster happens to be kubectl's current context.
   kubeContext: kind-lab
@@ -12,8 +13,9 @@ helmDefaults:
   createNamespace: false
   # Leave out what charts keep in their crds/ folder: Helm installs those
   # once and never upgrades them. Here that is Traefik's own CRDs
-  # (traefik.io), which aren't used, and kube-prometheus-stack's copy of the
-  # Prometheus Operator's. It doesn't touch CRDs that a chart ships as
+  # (traefik.io), which aren't used, kube-prometheus-stack's copy of the
+  # Prometheus Operator's, and Chaos Mesh's, which platform/chaos/up.sh
+  # applies instead. It doesn't touch CRDs that a chart ships as
   # templates, such as prometheus-operator-crds and cloudnative-pg below:
   # they install and upgrade with their release like any other object. The
   # Gateway API CRDs come from no chart (see platform/gateway/up.sh).
@@ -85,3 +87,14 @@ releases:
     version: 0.29.1
     values:
       - data/cloudnative-pg-values.yaml
+
+  # Chaos Mesh, which breaks the app on purpose.
+  - name: chaos-mesh
+    namespace: chaos-mesh
+    # Not from its repository, https://charts.chaos-mesh.org: that is no OCI
+    # registry, and helmfile would fetch its index again for every command,
+    # `make lint` included. platform/cluster/common.sh downloads the file once
+    # and checks it. Its version is in platform/versions.yaml.
+    chart: ../.cache/downloads/chaos-mesh/chart.tgz
+    values:
+      - chaos/chaos-mesh-values.yaml

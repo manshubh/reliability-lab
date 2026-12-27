@@ -243,12 +243,13 @@ pr: lint test ## Run exactly what the pull request check runs
 STEPS_FILE := $(CACHE)/up/steps.tsv
 .PHONY: up down clean
 up: export LAB_STEPS_FILE := $(STEPS_FILE)
-up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway and Postgres, then build and deploy the app (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT, LAB_PROMETHEUS_PORT)
+up: | require-tools require-helm-diff ## Create the cluster, its registry and image caches, the metrics stack, the gateway, Postgres and Chaos Mesh, then build and deploy the app (LAB_GATEWAY_PORT, LAB_GRAFANA_PORT, LAB_PROMETHEUS_PORT)
 	@mkdir -p "$(dir $(STEPS_FILE))" && : >"$(STEPS_FILE)"
 	@platform/cluster/up.sh
 	@platform/observability/up.sh
 	@platform/gateway/up.sh
 	@platform/data/up.sh
+	@platform/chaos/up.sh
 	@app/deploy/up.sh
 
 # No require-tools here: cleanup must work even when the tools are missing,

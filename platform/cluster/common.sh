@@ -63,7 +63,9 @@ download() {
   if [ -t 2 ]; then progress=--progress-bar; fi
   echo "    downloading $1"
   mkdir -p "$(dirname "$2")"
-  curl --fail --location --retry 3 --continue-at - "$progress" --show-error \
+  # On its own, curl tries again only after some errors: not when the connection
+  # was refused.
+  curl --fail --location --retry 3 --retry-all-errors --connect-timeout 10 --continue-at - "$progress" --show-error \
     --output "$2.part" "$1" || die "couldn't download $1. Check your connection and run this again."
   mv "$2.part" "$2"
 }
@@ -106,6 +108,19 @@ pin() {
     return 1
   fi
   echo "$value"
+}
+
+# The chart of Chaos Mesh, where platform/helmfile.yaml expects it.
+CHAOS_MESH_CHART=$DOWNLOADS/chaos-mesh/chart.tgz
+
+# fetch_chaos_mesh_chart: make CHAOS_MESH_CHART the pinned version. It is the
+# one chart that helmfile doesn't download itself (platform/helmfile.yaml says
+# why), so whatever renders it calls this first: make up, and make lint.
+fetch_chaos_mesh_chart() {
+  local version sha256
+  version=$(pin chaos_mesh_version) && sha256=$(pin chaos_mesh_chart_sha256) || exit 1
+  fetch_pinned "https://charts.chaos-mesh.org/chaos-mesh-$version.tgz" \
+    "$CHAOS_MESH_CHART" "$sha256" chaos_mesh_chart_sha256
 }
 
 # repo_files PATTERN: the repository's files that match PATTERN, tracked, or

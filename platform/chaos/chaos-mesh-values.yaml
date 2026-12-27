@@ -1,0 +1,68 @@
+# Values for the chaos-mesh chart (release chaos-mesh in
+# platform/helmfile.yaml).
+#
+# Chaos Mesh breaks the app on purpose: a fault is a Kubernetes object, its
+# controller watches for them, and its daemon on the pod's node carries them
+# out, by entering the network or the processes of the pod. Each setting below
+# is a choice made for the lab, and says why.
+
+images:
+  # Straight from GitHub, which one of the lab's image caches serves. The
+  # chart's default, cr.chaos-mesh.dev, is a proxy in front of it.
+  registry: ghcr.io
+
+# Faults only ever reach the app. The controller watches this one namespace,
+# and finds no pods in any other: a fault made elsewhere does nothing, and one
+# that is made in app and aims elsewhere has no target.
+clusterScoped: false
+controllerManager:
+  targetNamespace: app
+  image:
+    # The tag, then the digest of its multi-arch index, so the image can't
+    # change under the tag. The tag is the chart's version with a v. To bump:
+    #   docker buildx imagetools inspect ghcr.io/chaos-mesh/chaos-mesh:<tag>
+    tag: v2.8.10@sha256:1aacc737658ad6155038d4d67f8f869fde6187065034020f1da908c0f3edad10
+  # One is enough: if it dies, another is there within seconds, so there is no
+  # leader to elect. The chart takes both settings together.
+  replicaCount: 1
+  leaderElection:
+    enabled: false
+  # Certificates for injecting faults into machines outside of Kubernetes,
+  # which the lab doesn't have.
+  chaosdSecurityMode: false
+  # Measured on the lab cluster: 35-39 MiB when it is new, and 64 MiB at most in
+  # half an hour of faults. No CPU limit: throttled, it would end a fault late.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+chaosDaemon:
+  image:
+    # As above.
+    tag: v2.8.10@sha256:b1811ec6d08776391962fff1169c399e41cfdea26fa1782cd45645af0253ec1a
+  # What kind's nodes run containers with, and where it listens. The chart's
+  # default is Docker's.
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+  # Measured on the lab cluster: 9-10 MiB at rest, 25 MiB at most during faults.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+# Faults come from files in this repository, and what they did is measured by
+# the lab itself, so a web page to click them together would only cost memory.
+dashboard:
+  create: false
+
+# Only DNS faults need it.
+dnsServer:
+  create: false
+
+# A debugging port that nobody uses, open to every pod.
+enableProfiling: false

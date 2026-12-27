@@ -93,8 +93,9 @@ save_logs() {
 }
 
 # The namespaces whose logs are saved even when every pod is healthy: a service
-# that gives a wrong answer fails a check and is, to Kubernetes, still fine.
-ALWAYS_LOGGED="app gateway"
+# that gives a wrong answer fails a check and is, to Kubernetes, still fine. So
+# is Chaos Mesh when a fault of its had no effect.
+ALWAYS_LOGGED="app gateway chaos-mesh"
 
 save_cluster() {
   local unhealthy namespace pod

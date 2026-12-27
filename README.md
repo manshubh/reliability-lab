@@ -65,6 +65,7 @@ Metrics show that something is wrong, alerts tell somebody, and logs help to fin
 | Monitoring | Prometheus, Alertmanager, Loki, OpenTelemetry, Grafana | `platform/observability/`, `reliability/`, `tools/` | [Metrics, alerts and logs](docs/observability.md) |
 | Targets | One YAML file per SLO | `reliability/slos/` | [What the lab promises](docs/slos.md) |
 | Load | k6 | `load/` | [The baseline load](docs/running.md#the-baseline-load) |
+| Faults | Chaos Mesh | `platform/chaos/` | [Faults](docs/running.md#faults) |
 | Cluster and CI | kind, Helm, GitHub Actions | `platform/cluster/`, `.github/workflows/` | [Running the lab](docs/running.md) |
 
 All of it takes about 4 GB of memory at rest, and about 5 GB under load, so it fits on a free GitHub runner ([measurements](docs/budget.md)).

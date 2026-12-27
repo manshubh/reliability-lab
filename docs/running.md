@@ -24,7 +24,7 @@ make pr      # run the same checks as a pull request
 
 ## The local cluster
 
-To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the logs, the gateway, Postgres and the app's services):
+To run the local cluster (one control plane and three workers, one per zone, an image registry, the metrics stack, the logs, the gateway, Postgres, a tool to break things with, and the app's services):
 
 ```sh
 make up                                            # create it, or repair it; safe to run again
@@ -45,6 +45,13 @@ Prometheus's own UI is on <http://localhost:9090>, to try a query, or to see wha
 The first `make up` on a machine downloads every image the lab runs, which takes a while on a slow link. Four pull-through caches, one per registry (Docker Hub, quay.io, ghcr.io and registry.k8s.io), keep each image they fetch in a Docker volume. `make down` keeps those volumes, so the next `make up` pulls from this machine in seconds; each run prints how much the caches hold. `make clean` deletes the lab and the caches' contents.
 
 The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafana, 9090 for Prometheus and 5001 for the image registry. If 8080, 3000 or 9090 is taken, pick other ports when you create the cluster, for example `LAB_GATEWAY_PORT=18080 LAB_GRAFANA_PORT=13000 LAB_PROMETHEUS_PORT=19090 make up`.
+
+## Faults
+
+[Chaos Mesh](https://chaos-mesh.org) breaks the lab on purpose. `make up` installs it, with only the parts the lab needs: a controller, and a daemon on each worker.
+
+- **It only reaches the app.** A fault made outside of the namespace `app` does nothing, and one made there that aims at another namespace finds no pod.
+- **Its daemon is privileged.** To slow down a pod's network, it has to enter it from the node, so it may do anything there. The controller may read and change the Secrets in `app`, the database's password among them, and run commands in the daemon's pods. So whoever controls it controls the nodes. That is fine in a cluster that holds nothing of value and is deleted afterwards. Think twice before you copy it into another one.
 
 ## The baseline load
 
@@ -210,6 +217,6 @@ Two runs never get quite the same machine, so compare several before you trust a
 
 ### When a run fails
 
-`make snapshot` saves what the lab looks like into `evidence/<run>/snapshot/`: its nodes, pods and events, the description and the logs of every pod that isn't healthy, the logs of the services and the gateway in any case, the containers, the disk and the memory of the machine, the errors of the image caches, such as a registry's rate limit, and the steps of the last `make up`, down to the one it died in. It works on a lab in any state, half-built or not there at all, and never saves a Secret.
+`make snapshot` saves what the lab looks like into `evidence/<run>/snapshot/`: its nodes, pods and events, the description and the logs of every pod that isn't healthy, the logs of the services, the gateway and Chaos Mesh in any case, the containers, the disk and the memory of the machine, the errors of the image caches, such as a registry's rate limit, and the steps of the last `make up`, down to the one it died in. It works on a lab in any state, half-built or not there at all, and never saves a Secret.
 
 `make rehearse` does what `smoke` does, on this machine, and `make rehearse-baseline` what `baseline` does with one of its ten labs. **Both delete the running lab**, then make a new one, check it and measure it, up to the first failure. Then, also after a failure, they take a snapshot, delete the lab, and say which stage failed. Ctrl-C ends all of it at once: there is no snapshot, and the lab stays as it is, for you to look at, or for `make down`. The image caches keep their contents. `make rehearse-baseline MINUTES=2` tries it out with less traffic. `make test` fails when a workflow and its rehearsal no longer run the same stages.

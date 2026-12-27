@@ -21,6 +21,7 @@ done
 cd "$ROOT"
 mkdir -p "$RENDERED"
 
+fetch_chaos_mesh_chart
 # Without the charts' tests: they are pods that only `helm test` would run.
 helmfile --quiet --file platform/helmfile.yaml template --skip-tests >"$RENDERED/charts.yaml"
 kubectl kustomize app/deploy/base >"$RENDERED/app-deploy-base.yaml"

@@ -1,0 +1,8 @@
+# Chaos Mesh's own namespace. make up applies it before installing the chart,
+# as helmfile is told never to create namespaces (see platform/helmfile.yaml).
+# Its daemon is privileged, so it can't live in namespace app, which refuses
+# such pods. The faults themselves are made in namespace app, and only there.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chaos-mesh

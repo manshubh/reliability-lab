@@ -1,4 +1,5 @@
-# Pinned versions that are neither mise tools (.mise.toml) nor Helm charts.
+# Pinned versions that are neither mise tools (.mise.toml) nor Helm charts
+# that helmfile downloads (platform/helmfile.yaml).
 #
 # Scripts read this file with a one-line awk (`pin` in
 # platform/cluster/common.sh), so it stays a flat map: one `key: value` line
@@ -47,3 +48,14 @@ gateway_api_sha256: 24d931f22abd8e40c973264319ead7cfa09d0fb7716b7ab1ee2ff174cb06
 #   https://github.com/datreeio/CRDs-catalog/commits/main
 kubernetes_schemas_commit: f7d855e49c34b039c9ef2196444910275e31e09e
 crd_schemas_commit: 501527ab9c40c827144c8f45945b25a023e344ce
+
+# Chaos Mesh, which injects the lab's faults: the version of its chart, and the
+# SHA-256 that the downloaded file is checked against before anything in it is
+# used. Its CRDs come from the same file, and its two images, pinned in
+# platform/chaos/chaos-mesh-values.yaml, have the same version: bump all of them
+# together. For a new version, the checksum is the `digest` of its entry in
+# https://charts.chaos-mesh.org/index.yaml, or:
+#   curl -fsSLO https://charts.chaos-mesh.org/chaos-mesh-<version>.tgz
+#   shasum -a 256 chaos-mesh-<version>.tgz
+chaos_mesh_version: 2.8.10
+chaos_mesh_chart_sha256: c0662f5bb277e6b77049486b500fd0ea5017637af5641738ffc108b0c6972028
