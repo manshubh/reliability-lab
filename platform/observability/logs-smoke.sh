@@ -12,9 +12,9 @@
 # because it needs a pod that has just been made: Prometheus must count a new
 # counter from 0.
 #
-# `make smoke` runs it last, after platform/observability/smoke.sh: deleting
-# a pod must not disturb the checks of what the metrics saw. It prints one
-# line per check and exits non-zero if any fails.
+# `make smoke` runs it after platform/observability/smoke.sh: deleting a pod
+# must not disturb the checks of what the metrics saw. It prints one line per
+# check and exits non-zero if any fails.
 set -euo pipefail
 
 # shellcheck source=../cluster/common.sh

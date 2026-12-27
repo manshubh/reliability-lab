@@ -15,7 +15,7 @@
 # with a working Prometheus data source, the CloudNativePG dashboard and the
 # lab's own two, every panel of which gets data from Prometheus.
 #
-# `make smoke` runs it last, after platform/gateway/smoke.sh and
+# `make smoke` runs it after platform/gateway/smoke.sh and
 # app/deploy/smoke.sh, whose requests are the ones looked for. It passes
 # the time the checks started in LAB_SMOKE_SINCE. Run alone, it looks at
 # the last five minutes. It prints one line per check and exits non-zero if

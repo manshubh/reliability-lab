@@ -9,8 +9,9 @@
 #
 # `make lint-kubernetes` runs it, with the pinned tools first on PATH. The
 # schemas come from two repositories, each pinned to a commit in
-# platform/versions.yaml. The first run downloads the ones it needs into
-# .cache/kubeconform, which later runs read instead.
+# platform/versions.yaml, and Chaos Mesh's from its chart. The first run
+# downloads the ones it needs into .cache/kubeconform, which later runs read
+# instead.
 set -euo pipefail
 
 # shellcheck source=cluster/common.sh
@@ -39,6 +40,16 @@ kubectl kustomize "$ROOT/app/deploy/migrate" >"$CACHE/app-deploy-migrate.yaml"
 # The dashboards' ConfigMaps, as make up renders them.
 kubectl kustomize "$ROOT/reliability/dashboards" >"$CACHE/reliability-dashboards.yaml"
 
+# The catalog of CRDs doesn't have Chaos Mesh's, so the schema of the one kind
+# used here comes from the chart: a CRD has it inside. The API server refuses a
+# field that the schema doesn't list. kubeconform does so only if the schema says
+# `additionalProperties: false`, so that is added to every object.
+fetch_chaos_mesh_chart
+tar -xzOf "$CHAOS_MESH_CHART" chaos-mesh/crds/chaos-mesh.org_networkchaos.yaml |
+  kubectl patch --local --filename - --type=json --patch='[]' \
+    --output jsonpath='{.spec.versions[0].schema.openAPIV3Schema}' |
+  sed 's/"properties":{/"additionalProperties":false,&/g' >"$CACHE/networkchaos_v1alpha1.json"
+
 files=("$CACHE/app-deploy-base.yaml" "$CACHE/app-deploy-migrate.yaml" "$CACHE/reliability-dashboards.yaml"
   "$ROOT"/reliability/alerts/*.yaml)
 while read -r f; do files+=("$f"); done < <(platform_manifests)
@@ -46,4 +57,5 @@ while read -r f; do files+=("$f"); done < <(platform_manifests)
 kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" -cache "$CACHE" \
   -schema-location "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$KUBERNETES_SCHEMAS/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
   -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRD_SCHEMAS/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+  -schema-location "$CACHE/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
   "${files[@]}"

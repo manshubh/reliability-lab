@@ -1,0 +1,27 @@
+# Every packet between the probe's client and its server is dropped, both ways,
+# those of connections that are open already included.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: smoke-partition
+  namespace: app
+  labels:
+    app.kubernetes.io/name: smoke-fault
+spec:
+  action: partition
+  mode: all
+  selector:
+    namespaces: [app]
+    labelSelectors:
+      app.kubernetes.io/name: smoke-fault
+      app.kubernetes.io/component: client
+  direction: both
+  target:
+    mode: all
+    selector:
+      namespaces: [app]
+      labelSelectors:
+        app.kubernetes.io/name: smoke-fault
+        app.kubernetes.io/component: server
+  # smoke.sh deletes it long before. This is for when smoke.sh can't.
+  duration: 60s

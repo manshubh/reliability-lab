@@ -271,14 +271,16 @@ grafana-password: | require-tools ## Print the password of Grafana's admin user
 # app's: each service, and each journey as a user takes it, an order placed
 # and completed. Their requests are the fresh traffic that the metrics
 # checks look for in Prometheus, counted from this time on. The logs'
-# checks come last: they delete a worker pod, then look for its last line
+# checks are next: they delete a worker pod, then look for its last line
 # in Loki once the pod is gone, and wait for its replacement, which shows
-# whether Prometheus counts a new counter from 0.
+# whether Prometheus counts a new counter from 0. The faults come last: they
+# ask the most of the machine's kernel, and one that can't do it shouldn't
+# hide anything else.
 # Each part runs only if the one before passed.
-smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, what the metrics saw, the alerts' path, and that a deleted pod's logs outlive it
+smoke: | require-tools ## Check Postgres, the gateway's routes, the app and every user journey, what the metrics saw, the alerts' path, that a deleted pod's logs outlive it, and that a fault takes effect and goes away
 	@since=$$(date +%s) && platform/data/smoke.sh && platform/gateway/smoke.sh && \
 		app/deploy/smoke.sh && LAB_SMOKE_SINCE=$$since platform/observability/smoke.sh && \
-		platform/observability/logs-smoke.sh
+		platform/observability/logs-smoke.sh && platform/chaos/smoke.sh
 
 .PHONY: alert-test
 alert-test: | require-tools ## Fire a test alert, follow it from Prometheus to the alert sink, and end it

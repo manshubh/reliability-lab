@@ -1,0 +1,152 @@
+# Two throwaway pods for platform/chaos/smoke.sh: a client that asks a server
+# the same small question several times a second, and prints how long each
+# answer took. The faults in smoke-delay.yaml and smoke-partition.yaml are
+# aimed at these two, so that no part of the app is touched.
+#
+# The image is the alert sink's, because the lab has it already and there is
+# Python in it. smoke.sh writes in the digest that the lab runs. The two pods
+# are in different zones, as the app's are, so the packets go from one node to
+# another.
+apiVersion: v1
+kind: Service
+metadata:
+  name: smoke-fault-server
+  namespace: app
+  labels:
+    app.kubernetes.io/name: smoke-fault
+spec:
+  selector:
+    app.kubernetes.io/name: smoke-fault
+    app.kubernetes.io/component: server
+  ports:
+    - port: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: smoke-fault-server
+  namespace: app
+  labels:
+    app.kubernetes.io/name: smoke-fault
+    app.kubernetes.io/component: server
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 1
+  nodeSelector:
+    topology.kubernetes.io/zone: a
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: server
+      image: localhost:5001/alert-sink
+      # Sends back whatever it is sent.
+      command:
+        - python3
+        - -c
+        - |
+          import socketserver
+
+          class Echo(socketserver.BaseRequestHandler):
+              def handle(self):
+                  while data := self.request.recv(4096):
+                      self.request.sendall(data)
+
+          socketserver.ThreadingTCPServer(("", 8080), Echo).serve_forever()
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: smoke-fault-client
+  namespace: app
+  labels:
+    app.kubernetes.io/name: smoke-fault
+    app.kubernetes.io/component: client
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 1
+  nodeSelector:
+    topology.kubernetes.io/zone: b
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: client
+      image: localhost:5001/alert-sink
+      # Prints a line for each question: "open 0.4" for one on the connection
+      # that was opened at the start, "new 0.9" for one on a connection of its
+      # own, in milliseconds, or "none" for no answer. Both matter: a firewall
+      # may let open connections live and only refuse new ones.
+      command:
+        - python3
+        - -u
+        - -c
+        - |
+          import itertools, socket, threading, time
+
+          def connect():
+              return socket.create_connection((server, 8080), timeout=0.5)
+
+          def ask(connection, number):
+              question = b"<%d>" % number
+              connection.sendall(question)
+              heard = b""
+              # After an outage, late answers to earlier questions come first.
+              while question not in heard:
+                  data = connection.recv(4096)
+                  if not data:
+                      raise ConnectionError("closed")
+                  heard += data
+
+          def ask_forever(kind, connection):
+              for number in itertools.count():
+                  start = time.monotonic()
+                  try:
+                      if connection:
+                          ask(connection, number)
+                      else:
+                          with connect() as new:
+                              ask(new, number)
+                      print(f"{kind} {(time.monotonic() - start) * 1000:.1f}\n", end="")
+                  except OSError:
+                      print(f"{kind} none\n", end="")
+                  time.sleep(0.2)
+
+          # The server may still be starting, and its name still be unknown.
+          while True:
+              try:
+                  server = socket.gethostbyname("smoke-fault-server")
+                  opened = connect()
+                  break
+              except OSError:
+                  time.sleep(0.2)
+          threading.Thread(target=ask_forever, args=("open", opened)).start()
+          ask_forever("new", None)
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]

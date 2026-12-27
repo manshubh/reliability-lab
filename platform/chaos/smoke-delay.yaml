@@ -1,0 +1,33 @@
+# What the probe's server sends to its client leaves 100 ms late.
+#
+# With a target, though the server talks to nobody else: only then does Chaos
+# Mesh sort the packets by address, for which it needs more of the kernel (IP
+# sets, and the old iptables tables). Without a target, this check could pass on
+# a kernel where an experiment that has one fails.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: smoke-delay
+  namespace: app
+  labels:
+    app.kubernetes.io/name: smoke-fault
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces: [app]
+    labelSelectors:
+      app.kubernetes.io/name: smoke-fault
+      app.kubernetes.io/component: server
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces: [app]
+      labelSelectors:
+        app.kubernetes.io/name: smoke-fault
+        app.kubernetes.io/component: client
+  delay:
+    latency: 100ms
+  # smoke.sh deletes it long before. This is for when smoke.sh can't.
+  duration: 60s
