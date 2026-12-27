@@ -1,0 +1,651 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Written by `make schemas` from the code in tools/gameday. Never edit it.",
+  "$defs": {
+    "Abort": {
+      "additionalProperties": false,
+      "description": "When to stop at once, because it hurts more than it teaches.",
+      "properties": {
+        "slo": {
+          "$ref": "#/$defs/SloName",
+          "description": "the SLO to watch"
+        },
+        "burn_above": {
+          "description": "the burn rate that is too much",
+          "exclusiveMinimum": 0,
+          "title": "Burn Above",
+          "type": "number"
+        },
+        "for": {
+          "$ref": "#/$defs/Duration",
+          "description": "the time that the burn rate is taken over, all of it with the fault on"
+        }
+      },
+      "required": [
+        "slo",
+        "burn_above",
+        "for"
+      ],
+      "title": "Abort",
+      "type": "object"
+    },
+    "AlertName": {
+      "type": "string",
+      "enum": [
+        "BrowseAvailabilityFastBurn",
+        "BrowseAvailabilitySlowBurn",
+        "BrowseLatencyFastBurn",
+        "BrowseLatencySlowBurn",
+        "PlaceOrderAvailabilityFastBurn",
+        "PlaceOrderAvailabilitySlowBurn",
+        "PlaceOrderLatencyFastBurn",
+        "PlaceOrderLatencySlowBurn",
+        "ProcessOrderFreshnessFastBurn",
+        "ProcessOrderFreshnessSlowBurn",
+        "RequestsUnanswered",
+        "ViewOrderAvailabilityFastBurn",
+        "ViewOrderAvailabilitySlowBurn",
+        "ViewOrderLatencyFastBurn",
+        "ViewOrderLatencySlowBurn"
+      ]
+    },
+    "AnyLimit": {
+      "minimum": 0,
+      "pattern": "^\\d+((\\.\\d+)?%|ms|s|m)$",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "Crash": {
+      "additionalProperties": false,
+      "description": "Kill a container of the service, again and again. Its pods take turns.",
+      "properties": {
+        "type": {
+          "const": "crash",
+          "title": "Type",
+          "type": "string"
+        },
+        "service": {
+          "$ref": "#/$defs/ServiceName",
+          "description": "the service whose containers are killed"
+        },
+        "every": {
+          "$ref": "#/$defs/Duration",
+          "description": "the time from one kill to the next, such as 30s"
+        },
+        "duration": {
+          "$ref": "#/$defs/Duration",
+          "description": "how long the kills go on, such as 3m"
+        }
+      },
+      "required": [
+        "type",
+        "service",
+        "every",
+        "duration"
+      ],
+      "title": "Crash",
+      "type": "object"
+    },
+    "Delay": {
+      "additionalProperties": false,
+      "description": "Make the database's answers to some services slower.",
+      "properties": {
+        "type": {
+          "const": "delay",
+          "title": "Type",
+          "type": "string"
+        },
+        "from": {
+          "const": "orders-db",
+          "description": "whose answers come late",
+          "title": "From",
+          "type": "string"
+        },
+        "to": {
+          "description": "the services that wait for them",
+          "items": {
+            "$ref": "#/$defs/ServiceName"
+          },
+          "minItems": 1,
+          "title": "To",
+          "type": "array"
+        },
+        "latency": {
+          "$ref": "#/$defs/Duration",
+          "description": "how much later an answer comes, such as 150ms"
+        },
+        "jitter": {
+          "$ref": "#/$defs/Duration",
+          "description": "how far that is off, up or down, such as 30ms"
+        },
+        "duration": {
+          "$ref": "#/$defs/Duration",
+          "description": "how long the fault lasts, such as 3m"
+        }
+      },
+      "required": [
+        "type",
+        "from",
+        "to",
+        "latency",
+        "jitter",
+        "duration"
+      ],
+      "title": "Delay",
+      "type": "object"
+    },
+    "Duration": {
+      "pattern": "^\\d+(ms|s|m)$",
+      "type": "string"
+    },
+    "ExpectedAlert": {
+      "additionalProperties": false,
+      "description": "An alert that must ring.",
+      "properties": {
+        "alert": {
+          "$ref": "#/$defs/AlertName",
+          "description": "the alert, by its name in reliability/alerts"
+        },
+        "within": {
+          "$ref": "#/$defs/Duration",
+          "description": "how soon after the fault's start it is delivered"
+        },
+        "optional": {
+          "default": false,
+          "description": "true: it may ring, and doesn't have to",
+          "title": "Optional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "alert",
+        "within"
+      ],
+      "title": "ExpectedAlert",
+      "type": "object"
+    },
+    "Fault": {
+      "discriminator": {
+        "mapping": {
+          "crash": "#/$defs/Crash",
+          "delay": "#/$defs/Delay",
+          "outage": "#/$defs/Outage",
+          "partition": "#/$defs/Partition"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Crash"
+        },
+        {
+          "$ref": "#/$defs/Delay"
+        },
+        {
+          "$ref": "#/$defs/Partition"
+        },
+        {
+          "$ref": "#/$defs/Outage"
+        }
+      ]
+    },
+    "Id": {
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "type": "string"
+    },
+    "KnownWeakness": {
+      "additionalProperties": false,
+      "description": "What the lab is known to do badly. These checks fail until that is mended.",
+      "properties": {
+        "issue": {
+          "description": "the link to the known weakness",
+          "pattern": "^https://",
+          "title": "Issue",
+          "type": "string"
+        },
+        "expect_failing": {
+          "description": "the checks that fail because of it",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expect Failing",
+          "type": "array"
+        }
+      },
+      "required": [
+        "issue",
+        "expect_failing"
+      ],
+      "title": "KnownWeakness",
+      "type": "object"
+    },
+    "MeasureCheck": {
+      "additionalProperties": false,
+      "description": "What something that the lab measures may come to.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "a name for the check, such as no-orders-lost"
+        },
+        "measure": {
+          "$ref": "#/$defs/MeasureName",
+          "description": "what is measured"
+        },
+        "below": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnyLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "it stays under this"
+        },
+        "at_most": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnyLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "it is never more than this"
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnyLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "in the end, it is exactly this"
+        },
+        "back_within": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how soon after the repair it is back to what it was before the fault"
+        },
+        "of": {
+          "anyOf": [
+            {
+              "const": "before",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "before: the limit is a percentage of the mean before the fault",
+          "title": "Of"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "look only at what comes this long after the fault's start"
+        }
+      },
+      "required": [
+        "id",
+        "measure"
+      ],
+      "title": "MeasureCheck",
+      "type": "object"
+    },
+    "MeasureName": {
+      "type": "string",
+      "oneOf": [
+        {
+          "const": "payments-calls",
+          "description": "number of calls that the workers make to payments-sim each second, answered or not"
+        },
+        {
+          "const": "orders-pending",
+          "description": "number of orders placed and not completed yet"
+        },
+        {
+          "const": "orders-lost",
+          "description": "number of orders that a user was told are accepted and that never completed, and of jobs that were thrown away"
+        },
+        {
+          "const": "db-connections-in-use",
+          "description": "number of database connections in use at once by one worker pod"
+        },
+        {
+          "const": "db-pool-in-use",
+          "description": "share of a pod's database connections in use at once, in any service"
+        },
+        {
+          "const": "seconds-until-ready",
+          "description": "time from a crash to the container being ready again"
+        }
+      ]
+    },
+    "Outage": {
+      "additionalProperties": false,
+      "description": "Take away every pod of a part of the platform.",
+      "properties": {
+        "type": {
+          "const": "outage",
+          "title": "Type",
+          "type": "string"
+        },
+        "of": {
+          "const": "gateway",
+          "description": "the part that is gone",
+          "title": "Of",
+          "type": "string"
+        },
+        "duration": {
+          "$ref": "#/$defs/Duration",
+          "description": "how long it is gone, such as 60s"
+        }
+      },
+      "required": [
+        "type",
+        "of",
+        "duration"
+      ],
+      "title": "Outage",
+      "type": "object"
+    },
+    "Partition": {
+      "additionalProperties": false,
+      "description": "Drop every packet between two services, on open connections too.",
+      "properties": {
+        "type": {
+          "const": "partition",
+          "title": "Type",
+          "type": "string"
+        },
+        "between": {
+          "description": "the two services that lose each other",
+          "items": {
+            "$ref": "#/$defs/ServiceName"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Between",
+          "type": "array"
+        },
+        "duration": {
+          "$ref": "#/$defs/Duration",
+          "description": "how long the fault lasts, such as 3m"
+        }
+      },
+      "required": [
+        "type",
+        "between",
+        "duration"
+      ],
+      "title": "Partition",
+      "type": "object"
+    },
+    "RecoveredCheck": {
+      "additionalProperties": false,
+      "description": "How soon users are served as before: from then on, no SLO burns.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "a name for the check, such as recovery"
+        },
+        "recovered": {
+          "$ref": "#/$defs/Recovery",
+          "description": "how soon, such as {within: 90s}"
+        }
+      },
+      "required": [
+        "id",
+        "recovered"
+      ],
+      "title": "RecoveredCheck",
+      "type": "object"
+    },
+    "Recovery": {
+      "additionalProperties": false,
+      "properties": {
+        "within": {
+          "$ref": "#/$defs/Duration",
+          "description": "how soon after the repair, such as 90s"
+        }
+      },
+      "required": [
+        "within"
+      ],
+      "title": "Recovery",
+      "type": "object"
+    },
+    "ServiceName": {
+      "type": "string",
+      "enum": [
+        "api",
+        "orders",
+        "payments-sim",
+        "worker"
+      ]
+    },
+    "SloCheck": {
+      "additionalProperties": false,
+      "description": "How fast an SLO may burn while the fault is on.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "a name for the check, such as browse-burn"
+        },
+        "slo": {
+          "$ref": "#/$defs/SloName",
+          "description": "the SLO, by its name in reliability/slos"
+        },
+        "burn_below": {
+          "description": "the limit for its highest burn rate over 2 minutes. 1 is as many bad answers as the SLO allows, and above 6 an alert rings",
+          "exclusiveMinimum": 0,
+          "title": "Burn Below",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "slo",
+        "burn_below"
+      ],
+      "title": "SloCheck",
+      "type": "object"
+    },
+    "SloName": {
+      "type": "string",
+      "enum": [
+        "browse-availability",
+        "browse-latency",
+        "place-order-availability",
+        "place-order-latency",
+        "process-order-freshness",
+        "view-order-availability",
+        "view-order-latency"
+      ]
+    },
+    "Variant": {
+      "additionalProperties": false,
+      "description": "The same experiment with a protection switched off. A check has to notice.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "a name for the variant, such as breaker-off"
+        },
+        "set": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "description": "the variables to change, such as {worker: {BREAKER: \"off\"}}",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/ServiceName"
+          },
+          "title": "Set",
+          "type": "object"
+        },
+        "expect_failing": {
+          "description": "the checks that must fail without the protection",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expect Failing",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "set",
+        "expect_failing"
+      ],
+      "title": "Variant",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What to break, and what should happen. Written down before it is tried.",
+  "properties": {
+    "id": {
+      "description": "the file's name without .yaml, such as e01-instance-crash",
+      "pattern": "^e\\d\\d(-[a-z0-9]+)+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "description": "a title of a few words",
+      "title": "Name",
+      "type": "string"
+    },
+    "summary": {
+      "description": "what happens and what should hold, in one or two sentences",
+      "title": "Summary",
+      "type": "string"
+    },
+    "group": {
+      "description": "what it is run together with",
+      "enum": [
+        "app-faults",
+        "platform"
+      ],
+      "title": "Group",
+      "type": "string"
+    },
+    "touches_platform": {
+      "default": false,
+      "description": "true: it breaks something that isn't the app's, on purpose",
+      "title": "Touches Platform",
+      "type": "boolean"
+    },
+    "fault": {
+      "$ref": "#/$defs/Fault",
+      "description": "what to break"
+    },
+    "during": {
+      "default": [],
+      "description": "what must hold while the fault is on",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/SloCheck"
+          },
+          {
+            "$ref": "#/$defs/MeasureCheck"
+          }
+        ]
+      },
+      "title": "During",
+      "type": "array"
+    },
+    "after": {
+      "default": [],
+      "description": "what must hold after the repair",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/MeasureCheck"
+          },
+          {
+            "$ref": "#/$defs/RecoveredCheck"
+          }
+        ]
+      },
+      "title": "After",
+      "type": "array"
+    },
+    "alerts": {
+      "description": "the alerts that must ring, or [] if none may. Any other is a failure",
+      "items": {
+        "$ref": "#/$defs/ExpectedAlert"
+      },
+      "title": "Alerts",
+      "type": "array"
+    },
+    "abort_if": {
+      "default": [],
+      "description": "when to stop at once and repair",
+      "items": {
+        "$ref": "#/$defs/Abort"
+      },
+      "title": "Abort If",
+      "type": "array"
+    },
+    "known_weakness": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KnownWeakness"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "why some of the checks fail for now, and which"
+    },
+    "variants": {
+      "default": [],
+      "description": "what to switch off, to see a check fail",
+      "items": {
+        "$ref": "#/$defs/Variant"
+      },
+      "title": "Variants",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "summary",
+    "group",
+    "fault",
+    "alerts"
+  ],
+  "title": "Experiment",
+  "type": "object"
+}

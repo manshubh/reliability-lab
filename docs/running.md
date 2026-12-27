@@ -184,7 +184,7 @@ It prints a row for each run: the processor, how long the traffic lasted, the bu
 
 Each file in `experiments/` breaks one thing on purpose: what, for how long, and what should happen, written down before anybody tries it. What must hold while it is broken and afterwards, which alerts must ring, and when to stop at once. Nothing runs them yet.
 
-To write one, copy the file that comes closest. `make test-experiments`, a part of `make test`, needs no lab. It names every mistake at once, with what would be right: a misspelled field, SLO, alert or service, and also a limit that no failure can break, since a check that can't fail proves nothing. What can be measured beside the SLOs is in `tools/gameday/src/lab_gameday/measures.py`.
+To write one, copy the file that comes closest. An editor that speaks YAML (VS Code with Red Hat's YAML extension, for one) completes the fields and explains them, by `schemas/experiment.schema.json`. `make test-experiments`, a part of `make test`, needs no lab. It names every mistake at once, with what would be right: a misspelled field, SLO, alert or service, and also a limit that no failure can break, since a check that can't fail proves nothing. What can be measured beside the SLOs is in `tools/gameday/src/lab_gameday/measures.py`.
 
 ## What the lab costs to run
 

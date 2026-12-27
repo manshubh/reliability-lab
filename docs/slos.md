@@ -4,7 +4,7 @@ What does "it works" mean for a user? Each file in `reliability/slos/` holds one
 
 One promise, `process-order-freshness`, is about what comes after. An order is accepted at once, and [charged and completed later](app.md), by a worker. If that stops, no request fails, and every other promise is kept. So this one is measured in the database, where every order is, and not by the worker, which can't report its own death.
 
-The [dashboards](observability.md#dashboards) and the [alerts](#from-a-promise-to-an-alert) are made from these files, so after changing one, run `make dashboards alerts`, then `make up` to load them.
+The [dashboards](observability.md#dashboards) and the [alerts](#from-a-promise-to-an-alert) are made from these files, and the names are in the experiments' schema, so after changing one, run `make dashboards alerts schemas`, then `make up` to load them.
 
 - `name`: the same as the file's.
 - `journey`: the name of the journey's HTTPRoute in `app/deploy/base/routes.yaml`, and of its `journey` label in Prometheus. `process-order` has no route, as no request is made for it.

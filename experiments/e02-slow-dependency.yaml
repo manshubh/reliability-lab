@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../schemas/experiment.schema.json
 id: e02-slow-dependency
 name: Slow dependency
 summary: >-
