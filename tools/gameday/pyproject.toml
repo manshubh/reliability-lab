@@ -1,0 +1,25 @@
+[project]
+# Not "gameday", like the folder (see ../dashboards/pyproject.toml).
+name = "lab-gameday"
+version = "0.1.0"
+description = "The lab's experiments: reads their files, breaks the running lab as they say, and judges what happened."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "lab-slos",
+  "pydantic>=2.14",
+  "pyyaml>=6.0",
+  "repo-checks",
+]
+
+[tool.uv.sources]
+# The workspace's own, never packages of those names on PyPI.
+lab-slos = { workspace = true }
+repo-checks = { workspace = true }
+
+[project.scripts]
+gameday = "lab_gameday.cli:main"
+
+[build-system]
+# The pinned uv's own backend (see ../repo-checks/pyproject.toml).
+requires = ["uv_build>=0.12.9,<0.13"]
+build-backend = "uv_build"

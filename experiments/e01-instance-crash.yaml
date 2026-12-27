@@ -1,0 +1,25 @@
+id: e01-instance-crash
+name: Instance crash
+summary: >-
+  One of the two api containers is killed every 30 seconds for 3 minutes, in turns. Some requests fail,
+  too few for an alert, and every accepted order completes.
+group: app-faults
+fault:
+  type: crash
+  service: api
+  every: 30s
+  duration: 3m
+during:
+  # Not "below 1": a killed container takes the requests with it that it was
+  # answering, some 1.5% of those around each kill, a burn rate of 3 (measured).
+  # From 6 on, an alert rings, and one container of two isn't worth waking anyone.
+  - {id: browse-burn, slo: browse-availability, burn_below: 6}
+  - {id: order-burn, slo: place-order-availability, burn_below: 6}
+  # Kubernetes waits longer before each restart of the same container: 1, 11, then
+  # 22 seconds. By 30, the next kill comes, which must not find both of them down.
+  - {id: ready-again, measure: seconds-until-ready, below: 30s}
+after:
+  - {id: no-orders-lost, measure: orders-lost, equals: 0}
+alerts: []
+abort_if:
+  - {slo: browse-availability, burn_above: 50, for: 30s}

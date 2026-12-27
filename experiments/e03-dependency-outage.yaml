@@ -1,0 +1,31 @@
+id: e03-dependency-outage
+name: Dependency outage
+summary: >-
+  Payments can't be reached for 3 minutes. Orders are still accepted, and all of them complete soon
+  after it is back.
+group: app-faults
+fault:
+  type: partition
+  between: [worker, payments-sim]
+  duration: 3m
+during:
+  # Users wait neither for payments nor for the worker, so they must notice nothing.
+  - {id: browse-unaffected, slo: browse-availability, burn_below: 1}
+  - {id: orders-accepted, slo: place-order-availability, burn_below: 1}
+  # A worker that knows payments is gone tries it now and then, and no more. It needs
+  # some failures to find out, so the first 30 seconds don't count.
+  - {id: breaker-limits-calls, measure: payments-calls, below: 10%, of: before, from: 30s}
+  # Of the 8 that a worker has. Normally one is in use, if any. If it held one for as
+  # long as it waits for payments, all 8 would soon be gone.
+  - {id: db-connections, measure: db-connections-in-use, at_most: 4}
+after:
+  - {id: backlog-drains, measure: orders-pending, back_within: 3m}
+  - {id: no-orders-lost, measure: orders-lost, equals: 0}
+alerts:
+  # No order completes, and 30 seconds are promised.
+  - {alert: ProcessOrderFreshnessFastBurn, within: 2m}
+  - {alert: ProcessOrderFreshnessSlowBurn, within: 3m}
+abort_if:
+  # Lower than elsewhere: browsing has nothing to do with payments. If it suffers, the
+  # failure is spreading, and that is all there is to learn.
+  - {slo: browse-availability, burn_above: 10, for: 30s}

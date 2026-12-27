@@ -1,0 +1,20 @@
+id: e03-outage
+name: Outage
+summary: Payments are gone, and nobody notices.
+group: app-faults
+fault:
+  type: partition
+  between: [worker, payments]
+  duration: 3m
+during:
+  - {id: browse-burn, slo: browse, burn_below: 1}
+  - {id: few-calls, measure: payments-calls, below: 10%, of: before, from: 30s}
+after:
+  - {id: all-done, measure: orders-lost, equals: 0}
+  - {id: recovery, recovered: {within: 90s}}
+alerts:
+  - {alert: OrdersLate, within: 2m}
+abort_if:
+  - {slo: browse, burn_above: 10, for: 30s}
+variants:
+  - {id: breaker-off, set: {worker: {BREAKER: "off"}}, expect_failing: [few-calls]}

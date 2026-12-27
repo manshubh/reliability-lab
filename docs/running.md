@@ -180,6 +180,12 @@ It prints a row for each run: the processor, how long the traffic lasted, the bu
 - **A run that can't be judged is named, with the reason below the table,** and the others are judged all the same. Then the command fails. A broken promise doesn't fail it: that is what the table is for.
 - **The runs of [the `baseline` workflow](#on-githubs-runners)** come as one artifact for each lab. With GitHub's own tool, `gh run download <number> --dir evidence/github` puts them where `RUNS="evidence/github/*/*"` finds all ten.
 
+## The experiments
+
+Each file in `experiments/` breaks one thing on purpose: what, for how long, and what should happen, written down before anybody tries it. What must hold while it is broken and afterwards, which alerts must ring, and when to stop at once. Nothing runs them yet.
+
+To write one, copy the file that comes closest. `make test-experiments`, a part of `make test`, needs no lab. It names every mistake at once, with what would be right: a misspelled field, SLO, alert or service, and also a limit that no failure can break, since a check that can't fail proves nothing. What can be measured beside the SLOs is in `tools/gameday/src/lab_gameday/measures.py`.
+
 ## What the lab costs to run
 
 `make budget` measures the running lab, to know what it needs of a machine, and whether a change made it need more. It lets the lab settle for a minute, watches it for five with nobody using it, and writes two files to `evidence/<run>/`, which git ignores: `summary.md`, a page to read, and `budget.json`, with every number behind it. A run is named after the time and the commit, or after `LAB_RUN_ID` if you set it.

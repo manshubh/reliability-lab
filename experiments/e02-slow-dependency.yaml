@@ -1,0 +1,37 @@
+id: e02-slow-dependency
+name: Slow dependency
+summary: >-
+  The database's answers come 150 ms later for 3 minutes. Browsing stays fast. Orders get slow, but
+  hardly any is refused, and every accepted one completes.
+group: app-faults
+fault:
+  type: delay
+  from: orders-db
+  to: [api, orders, worker]
+  latency: 150ms
+  jitter: 30ms
+  duration: 3m
+during:
+  - {id: browse-latency, slo: browse-latency, burn_below: 1}
+  - {id: browse-availability, slo: browse-availability, burn_below: 1}
+  # Not "below 1": an order that needs a new connection to the database takes over
+  # 2 seconds now, and is refused. That is about one in 200 (measured), and so few
+  # must not ring an alert, which happens from 6 on.
+  - {id: orders-accepted, slo: place-order-availability, burn_below: 6}
+  # Slower answers keep connections busy for longer. A pool has 8, so this allows 7
+  # at once: with all 8 in use, requests start to wait for one.
+  - {id: pool-headroom, measure: db-pool-in-use, below: 90%}
+after:
+  - {id: no-orders-lost, measure: orders-lost, equals: 0}
+  - {id: recovery, recovered: {within: 90s}}
+alerts:
+  # Placing an order asks the database six times, so it takes 900 ms longer, and 500
+  # are promised. That it is slow is no news: that somebody is told, is the test.
+  - {alert: PlaceOrderLatencyFastBurn, within: 2m}
+  - {alert: PlaceOrderLatencySlowBurn, within: 3m}
+  # Viewing an order asks once, which comes close to the 250 ms promised. How often
+  # it takes longer hasn't been measured, so both may ring, and neither has to.
+  - {alert: ViewOrderLatencyFastBurn, within: 2m, optional: true}
+  - {alert: ViewOrderLatencySlowBurn, within: 3m, optional: true}
+abort_if:
+  - {slo: browse-availability, burn_above: 50, for: 30s}

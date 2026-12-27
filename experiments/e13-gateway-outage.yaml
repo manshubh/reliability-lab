@@ -1,0 +1,22 @@
+id: e13-gateway-outage
+name: Gateway outage
+summary: >-
+  The gateway is gone for 60 seconds, so nobody gets an answer. Somebody is told within that minute, and
+  soon after its return, users are served as before.
+group: platform
+touches_platform: true
+fault:
+  type: outage
+  of: gateway
+  duration: 60s
+# Nothing to check during the fault but its alert: every request fails, by design.
+after:
+  # The best possible is some 55 seconds: a request that hangs fails up to 20 seconds
+  # after the return, and then users must be served well for 30.
+  - {id: recovery, recovered: {within: 90s}}
+alerts:
+  # The only alert that counts at the users' end. All the others count at the
+  # gateway, and a gateway that is gone counts nothing.
+  - {alert: RequestsUnanswered, within: 60s}
+# There is no abort_if. It would stop an experiment that hurts more than expected, and
+# this one hurts as much as it can from the first second on, for a minute.
