@@ -21,6 +21,7 @@ from lab_gameday.model import SloCheck, Variant
 from lab_gameday.outcome import CheckResult
 from lab_gameday.seams import Samples
 from lab_gameday.translate import Json, translate
+from lab_gameday.verdict import decide
 
 ROOT = Path(__file__).parents[3]
 NAMES = read_names(ROOT / "reliability/slos", ROOT / "reliability/alerts", ROOT / "app/deploy/base")
@@ -364,6 +365,7 @@ def test_what_is_seen_without_traffic_does_not_count(fakes: Fakes, since: str, s
     noticed = next(entry for entry in journal["run"] if not entry["output"]["ok"])
     assert noticed["activity"]["name"].startswith(step)
     assert "the traffic was gone" in noticed["output"]["said"]
+    assert decide(OUTAGE, None, journal).verdict == "error"
 
 
 def test_a_kill_that_comes_late_is_not_done(fakes: Fakes) -> None:
