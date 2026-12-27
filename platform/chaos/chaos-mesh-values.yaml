@@ -23,7 +23,8 @@ controllerManager:
     #   docker buildx imagetools inspect ghcr.io/chaos-mesh/chaos-mesh:<tag>
     tag: v2.8.10@sha256:1aacc737658ad6155038d4d67f8f869fde6187065034020f1da908c0f3edad10
   # One is enough: if it dies, another is there within seconds, so there is no
-  # leader to elect. The chart takes both settings together.
+  # leader to elect. The chart takes both settings together. A fault that should
+  # have ended in those seconds can stay on, and `make sweep` removes it.
   replicaCount: 1
   leaderElection:
     enabled: false

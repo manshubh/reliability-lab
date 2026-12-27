@@ -284,6 +284,10 @@ smoke: | require-tools ## Check Postgres, the gateway's routes, the app and ever
 alert-test: | require-tools ## Fire a test alert, follow it from Prometheus to the alert sink, and end it
 	@platform/observability/alert-test.sh
 
+.PHONY: sweep
+sweep: | require-tools ## Remove every fault from the running lab, even when the tool that made it is gone
+	@platform/chaos/sweep.sh
+
 .PHONY: images
 images: | require-tools ## Build every image of the lab's own and push it to the lab's registry
 	@app/images.sh

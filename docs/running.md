@@ -33,6 +33,7 @@ make smoke                                         # check every user journey, t
 make alert-test                                    # fire a test alert and follow it to where it is delivered
 curl -i localhost:8080/catalog                     # one request, the way a user sends it
 make grafana-password                              # then sign in to http://localhost:3000 as admin
+make sweep                                         # remove every fault, if one was left behind
 make down                                          # delete the lab; the image caches keep their contents
 ```
 
@@ -52,6 +53,8 @@ The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafa
 
 - **It only reaches the app.** A fault made outside of the namespace `app` does nothing, and one made there that aims at another namespace finds no pod.
 - **Its daemon is privileged.** To slow down a pod's network, it has to enter it from the node, so it may do anything there. The controller may read and change the Secrets in `app`, the database's password among them, and run commands in the daemon's pods. So whoever controls it controls the nodes. That is fine in a cluster that holds nothing of value and is deleted afterwards. Think twice before you copy it into another one.
+
+**A fault can outlive its tool.** It ends on time only while the controller runs. Without it, a delay that should be over after 20 seconds never is, and `kubectl delete` hangs. Even a restart of the controller can do that, if it comes at the wrong moment. `make sweep` ends every fault all the same: it looks into the network of every pod, removes what holds packets back or drops them, and looks again. It gives Chaos Mesh 15 seconds to do it first, works without it too, and can be run at any time. After a long partition, a connection that was open can stay silent for a while longer, up to as long as the partition was, because TCP waits longer after each attempt. One thing it can't undo: a fault inside the pod itself, such as a busy process or a wrong clock, whose controller is gone. The lab makes none. If it meets one, it fails and names it, and replacing the pod ends it.
 
 ## The baseline load
 
