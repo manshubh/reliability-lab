@@ -67,12 +67,15 @@ def _keep_awake() -> None:
 
     A Mac that nobody touches falls asleep in the middle of a run, and k6 with
     it. -i prevents that, but doesn't hold a Mac that is only half awake, with
-    its screen off, as after a nap. -s does, on mains power. Linux has no such
-    command, and needs none. A closed lid still sends the Mac to sleep, so
-    results.py looks at how long the run took.
+    its screen off, as after a nap. -s does, on mains power. -d keeps the screen
+    on: when a dark one comes on, the virtual machine that Docker runs in stands
+    still for 0.3 to 0.5 s, and every answer waits. It did at 6 of 6 wakes.
+
+    Linux has no such command, and needs none. A closed lid still sends the Mac
+    to sleep, so results.py looks at how long the run took.
     """
     with suppress(FileNotFoundError):
-        subprocess.Popen(["caffeinate", "-i", "-s", "-w", str(os.getpid())])
+        subprocess.Popen(["caffeinate", "-d", "-i", "-s", "-w", str(os.getpid())])
 
 
 def _to_prometheus(address: str) -> dict[str, str]:

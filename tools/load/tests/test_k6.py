@@ -43,7 +43,7 @@ def test_a_mac_stays_awake_for_as_long_as_the_tool_runs(stand_in: StandIn, tmp_p
     wait = f'n=0; until [ -s "{arguments}" ] || [ $n = 1000 ]; do n=$((n+1)); /bin/sleep 0.01; done'
     stand_in("k6", f'{wait}; echo "{{}}" >"{tmp_path}/k6.json"')
     run(tmp_path)
-    assert arguments.read_text() == f"-i -s -w {os.getpid()}\n"
+    assert arguments.read_text() == f"-d -i -s -w {os.getpid()}\n"
 
 
 def test_a_run_that_aborts_is_an_error_that_says_why(stand_in: StandIn, tmp_path: Path) -> None:

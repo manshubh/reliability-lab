@@ -112,7 +112,7 @@ So on the evening of 25 December 2026 (UTC), the lab was built twelve times from
 
 **Eleven of the twelve runs kept all seven promises. The twelfth, `mac-1` on the laptop, broke one.** 4 of its 3,477 `view-order` answers took over 250 ms. The target of 99% allows 34 of them, and a tenth of that is 3. Two more promises were close, at burn rates of 0.095 and 0.086, and one order failed. None of the 15 alerts fired in any run.
 
-All slow answers of that run came in two short pauses, 14 seconds apart. The first began a second after the laptop's dark screen was woken, and between the two, the screen went off and was woken again. So the laptop, and not the lab, is the likely cause. That isn't proved: it happened only once.
+All slow answers of that run came in two short pauses, 14 seconds apart. The first began a second after the laptop's dark screen was woken, and between the two, the screen went off and was woken again. So the laptop, and not the lab, is the likely cause. For that run, it isn't proved, but a test on the same laptop has since shown that it can be: at each of six wakes, Docker's virtual machine stood still for 0.3 to 0.5 seconds. That is why [the screen now stays on](running.md#the-baseline-load) while traffic runs.
 
 The run counts all the same. The rule, fixed before the first one, was that a lab counts if it got its traffic, and is replaced if it never got any. None had to be, and no other run of 30 minutes was made from this commit.
 
