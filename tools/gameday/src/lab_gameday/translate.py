@@ -45,13 +45,26 @@ RECOVERY_SECONDS = 300
 ALERTS_END_SECONDS = 180
 ABORT_EVERY_SECONDS = 5
 
+type Quiet = int | None
+
 # What a step may take on top of the time that it waits on purpose: to look at
 # something, to change something, and to have pods replaced.
 _LOOK, _CHANGE, _RESTART = 30, 60, 180
 
 
-def translate(experiment: Experiment, variant: str | None = None) -> Json:
-    """The whole run of an experiment as it is, or of one of its variants."""
+def translate(experiment: Experiment, variant: str | None = None, quiet: Quiet = None) -> Json:
+    """The whole run of an experiment as it is, or of one of its variants.
+
+    `quiet` is for trying things out: so many clean minutes instead of 12. An
+    alert may then ring for what was there before the fault, or ring too early.
+    """
+    # Exactly an int: 2.0 and True come out of a damaged journal, and would do.
+    if quiet is not None and (type(quiet) is not int or not 0 < quiet < CLEAN_MINUTES):
+        raise ValueError(
+            f"QUIET must be a whole number from 1 to {CLEAN_MINUTES - 1}, or left out for the "
+            f"full {CLEAN_MINUTES} clean minutes, got {quiet!r}"
+        )
+    minutes = quiet or CLEAN_MINUTES
     _, _, remove, is_gone = _in_words(experiment.fault)
     fault, until = _json(experiment.fault), experiment.fault.duration
     repair = [
@@ -60,10 +73,10 @@ def translate(experiment: Experiment, variant: str | None = None) -> Json:
     ]
     set_up, undo = _variant(experiment.variant(variant).set) if variant is not None else ([], [])
     clean = (
-        f"{CLEAN_MINUTES} minutes in which no SLO burns and no alert is on, "
+        f"{minutes} minutes in which no SLO burns and no alert is on, "
         f"{MORE_CLEAN_MINUTES} more at most"
     )
-    longest = (CLEAN_MINUTES + MORE_CLEAN_MINUTES) * 60 + _LOOK
+    longest = (minutes + MORE_CLEAN_MINUTES) * 60 + _LOOK
     watch = f"Leave it broken until {spelled(until)} are over"
     served = f"Wait until users are served as before, {spelled(RECOVERY_SECONDS)} at most"
     aborts = {
@@ -71,12 +84,13 @@ def translate(experiment: Experiment, variant: str | None = None) -> Json:
         "module": "chaosaddons.controls.safeguards",
         "arguments": {"probes": [_abort(abort) for abort in experiment.abort_if]},
     }
+    made_from = {"experiment": experiment.id, "variant": variant, "quiet": quiet}
     look = "Repair what an earlier run left broken. Does the lab answer?"
     return {
         "title": experiment.name,
         "description": experiment.summary,
         # Chaos Toolkit does nothing with these. They say what the run was made from.
-        "extensions": [{"name": "gameday", "experiment": experiment.id, "variant": variant}],
+        "extensions": [{"name": "gameday", **made_from}],
         # Its default puts nothing back after an abort or Ctrl-C.
         "runtime": {"rollbacks": {"strategy": "always"}},
         # The addon refuses to run without a single question.
@@ -84,7 +98,7 @@ def translate(experiment: Experiment, variant: str | None = None) -> Json:
         "method": [
             _step("look", look, _RESTART, fault=fault),
             *set_up,
-            _step("clean", clean, longest, minutes=CLEAN_MINUTES, more=MORE_CLEAN_MINUTES),
+            _step("clean", clean, longest, minutes=minutes, more=MORE_CLEAN_MINUTES),
             *_breaks(experiment, fault),
             _step("watch", watch, until + _LOOK, fault=fault, until=until),
             *repair,
@@ -95,6 +109,12 @@ def translate(experiment: Experiment, variant: str | None = None) -> Json:
         # Once more, whatever happened: each of these may run twice.
         "rollbacks": [_always(step) for step in (*repair, *undo)],
     }
+
+
+def only_a_try(quiet: object) -> str:
+    """What everybody has to say about a run with fewer clean minutes."""
+    clean = f"only {quiet} min of clean traffic before the fault, not {CLEAN_MINUTES}"
+    return f"{clean}: a try, and no evidence"
 
 
 def _step(kind: Kind, name: str, time_limit: float, function: str = "", **arguments: Any) -> Json:

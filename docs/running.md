@@ -55,7 +55,7 @@ The cluster listens on 127.0.0.1 only: port 8080 for the gateway, 3000 for Grafa
 - **Its daemon is privileged.** To slow down a pod's network, it has to enter it from the node, so it may do anything there. The controller may read and change the Secrets in `app`, the database's password among them, and run commands in the daemon's pods. So whoever controls it controls the nodes. That is fine in a cluster that holds nothing of value and is deleted afterwards. Think twice before you copy it into another one.
 - **Nobody takes its word for it.** Chaos Mesh says when it has set its rules, not whether anything got slower. So the last part of `make smoke` measures it, between two throwaway pods, in about 15 seconds: with a delay of 100 ms, every answer has to take longer, and with a partition, none may arrive. That goes for new connections and for one that was open before. Then all has to be well again. If a check fails, it prints what Chaos Mesh says about the fault, and which of the kernel's parts work.
 
-**A fault can outlive its tool.** It ends on time only while the controller runs. Without it, a delay that should be over after 20 seconds never is, and `kubectl delete` hangs. Even a restart of the controller can do that, if it comes at the wrong moment. `make sweep` ends every fault all the same: it looks into the network of every pod, removes what holds packets back or drops them, and looks again. It gives Chaos Mesh 15 seconds to do it first, works without it too, and can be run at any time. It also puts back what a game day changes itself, the gateway's replicas and a service's variables, and waits until the pods are ready. After a long partition, a connection that was open can stay silent for a while longer, up to as long as the partition was, because TCP waits longer after each attempt. One thing it can't undo: a fault inside the pod itself, such as a busy process or a wrong clock, whose controller is gone. The lab makes none. If it meets one, it fails and names it, and replacing the pod ends it.
+**A fault can outlive its tool.** It ends on time only while the controller runs. Without it, a delay that should be over after 20 seconds never is, and `kubectl delete` hangs. Even a restart of the controller can do that, if it comes at the wrong moment. `make sweep` ends every fault all the same: it looks into the network of every pod, removes what holds packets back or drops them, and looks again. It gives Chaos Mesh 15 seconds to do it first, works without it too, and can be run at any time. It also puts back what a [game day](#game-days) changes itself, the gateway's replicas and a service's variables, and waits until the pods are ready. After a long partition, a connection that was open can stay silent for a while longer, up to as long as the partition was, because TCP waits longer after each attempt. One thing it can't undo: a fault inside the pod itself, such as a busy process or a wrong clock, whose controller is gone. The lab makes none. If it meets one, it fails and names it, and replacing the pod ends it.
 
 ## The baseline load
 
@@ -185,9 +185,93 @@ It prints a row for each run: the processor, how long the traffic lasted, the bu
 
 ## The experiments
 
-Each file in `experiments/` breaks one thing on purpose: what, for how long, and what should happen, written down before anybody tries it. What must hold while it is broken and afterwards, which alerts must ring, and when to stop at once. `make show EXP=e03` prints everything that one of them would do, second by second, and does none of it. Nothing runs them yet.
+Each file in `experiments/` breaks one thing on purpose: what, for how long, and what should happen, written down before anybody tries it. What must hold while it is broken and afterwards, which alerts must ring, and when to stop at once. `make show EXP=e03` prints everything that one of them would do, second by second, and does none of it. [`make gameday`](#game-days) does it.
 
 To write one, copy the file that comes closest. An editor that speaks YAML (VS Code with Red Hat's YAML extension, for one) completes the fields and explains them, by `schemas/experiment.schema.json`. `make test-experiments`, a part of `make test`, needs no lab. It names every mistake at once, with what would be right: a misspelled field, SLO, alert or service, and also a limit that no failure can break, since a check that can't fail proves nothing. What can be measured beside the SLOs is in `tools/gameday/src/lab_gameday/measures.py`.
+
+## Game days
+
+On a game day, a team breaks its own system on purpose, at a time that it has chosen, to see whether the system and its alerts do what they should. `make gameday` is that for the lab. It breaks the running lab as [the experiments](#the-experiments) say, one after the other, puts it back each time, and judges what happened.
+
+```sh
+make show EXP=e03               # first: everything that this one would do, and what would stop it
+make gameday EXP=e03            # do it
+make gameday                    # do all of them, one after the other
+make gameday EXP=e03 QUIET=2    # a quick try, which proves nothing
+```
+
+An experiment can have variants: the same experiment with one of the app's protections switched off, to show that a check notices when it is missing. `VARIANT=` names the one to run. None of the four files has any yet.
+
+### What it does, and how long it takes
+
+First it [sweeps](#faults) the lab and starts the traffic of [the baseline load](#the-baseline-load), which goes on until the last experiment is over. Without users, nobody would notice that something is broken. Then, for each experiment:
+
+1. **Look.** It sweeps once more, and checks that everything it needs is there and ready, and that the traffic arrives.
+2. **Wait for 12 clean minutes.** In those, no [error budget](slos.md#from-a-promise-to-an-alert) may burn at a rate of 1 or more, and no alert may be on. If they weren't clean, it waits for up to 5 more, and then gives up without breaking anything.
+3. **Break it, and see that it is broken.** It doesn't take the word of the tool that did it. To see a slow or a cut connection, for example, it has a small pod of its own, which the fault hits as well.
+4. **Leave it broken** for as long as the file says, which is 1 to 3 minutes. Every 5 seconds, it asks whether that hurts more than the file allows (`abort_if`). If so, it repairs the lab at once.
+5. **Repair it, see that it is whole, and wait until users are served as before,** for 5 minutes at most.
+6. **Answer the checks.** The file has its own. Five more are the same for every experiment, and are about the alerts: each one that was expected rang in time, no other did, each ended within 3 minutes of the recovery, each came with a severity, a summary, a runbook and a dashboard, and each one's link leads to a complete runbook.
+7. **Repair it once more,** whatever happened. Usually, there is nothing left to do.
+
+**That takes 15 to 20 minutes for each experiment, 12 of them the clean ones,** and about 70 for all four. Why so many? The alerts for a slow burn look back over 12 minutes, so the failures of one experiment stay in their window for that long. If the next one began any sooner, an alert could ring for the last fault, or too early for the new one. The first one waits as long, since something may have failed before it.
+
+To try something out, `QUIET=2` waits for 2 clean minutes only (1 to 11 are possible). Such a run says that it is "a try, and no evidence", on the screen and in its results. In two such tries, on a laptop, the gateway was away for a minute. The alert came after 32 and 35 seconds, the gateway's pods were ready 11 seconds after the repair, and users were served as before 48 and 57 seconds after it.
+
+### The six verdicts
+
+| It says | When | The command |
+| --- | --- | --- |
+| `pass` | Every check held. | succeeds |
+| `fail` | A check didn't hold, users weren't served as before in time, or it hurt so much that it was stopped. | fails |
+| `xfail` | It was expected to fail, and did: with a protection switched off, or because of a weakness that the file names, with a link to its issue. | succeeds |
+| `xpass` | It was expected to fail, and every check held. The protection may not matter, the experiment may be too weak to show that it does, or the weakness is gone. | succeeds |
+| `skipped` | Nothing was broken, because the lab wasn't clean to begin with. | fails |
+| `error` | Nobody knows: a step failed, a check got no answer, somebody stopped it, or the lab wasn't put back. That says nothing about how the lab copes. | fails |
+
+None of the four files expects a failure yet, so `xfail` and `xpass` can't come up.
+
+- **A line that begins with "Look:"** changes no verdict, but somebody should read it. It says that the run was only a try, for example, or that a container died that the experiment had left alone.
+- **The command also fails if something went wrong beside the experiments:** some evidence wasn't kept, the traffic wasn't sent as planned, the last sweep failed, or a kept file names you, your machine or your home folder, which nobody should publish. The last lines on the screen say what it was, and so does `results.json`.
+
+### The ways back
+
+- **The repair,** at the end of each experiment. And after the last one, the lab is swept.
+- **Ctrl-C.** The lab is repaired at once. Then the evidence is kept, the traffic stops, and the lab is swept, so the prompt takes a while to come back. In one run, the fault was gone after 2 seconds, and the prompt was there after 30. Once is enough: a second Ctrl-C changes nothing. Ctrl-\ and closing the terminal do the same.
+- **Not Ctrl-Z.** The shell says "suspended" and gives you a prompt, but the runner goes on, because a fault that nobody watches is worse than a prompt that comes late. `fg` brings it back, and only then does Ctrl-C reach it.
+- **The fault's own end,** if the runner was killed and can't repair anything. A delay or a cut connection ends by itself a minute after its repair was due, as long as [Chaos Mesh's controller](#faults) is there to end it. A container that was killed is started again by Kubernetes in any case. But a gateway that was taken away stays away, and so does a protection that a variant switched off.
+- **`make sweep`** ends all of these, whatever became of the runner. The next `make gameday` begins with one, too. `make up` doesn't bring the gateway back: it stops, and tells you to sweep.
+
+### What is kept
+
+Everything is in `evidence/<run>/`, which git ignores. A run is named after the time and the commit, or after `LAB_RUN_ID` if you set it, and one that has a game day in it already is refused.
+
+| File | What is in it |
+| --- | --- |
+| `results.json` | What came out of all experiments, for a program to read: `schemas/results.schema.json` explains each field. It also lists the alerts that none of them made ring, since nobody knows whether those work. |
+| `run.json` | [The commit and the machine](#what-it-ran-on). |
+| `k6.json`, `k6.log` | k6's own numbers, and a line for each request that got no answer. |
+
+And in a folder for each experiment, such as `e03-dependency-outage/`:
+
+| File | What is in it |
+| --- | --- |
+| `result.json` | The verdict and its reason, what each check allowed and what was measured, and when everything happened. |
+| `fault.json` | What was broken, and what each step said that broke it, looked at it or repaired it. |
+| `journal.json`, `engine.log` | Every step, as [Chaos Toolkit](https://chaostoolkit.org) noted it, which runs them one after the other, and its log. |
+| `alerts.json` | Each delivery of an alert, as it arrived where a phone would be. |
+| `metrics.jsonl.gz` | [Everything that Prometheus measured](#what-prometheus-measured-kept) meanwhile. |
+| `logs/` | Every line that the app's services wrote, a file for each service. |
+| `k8s-events.json` | What Kubernetes noted in the whole cluster, such as a container that it started again. |
+| `cluster-state.json` | The nodes, the pods and what runs them, at the start and at the end. |
+
+To see the graphs of an experiment again, without a lab: `make open-baseline RUN=evidence/<run>/<experiment>`.
+
+### What to leave alone meanwhile
+
+- **The machine.** Run nothing else that is heavy on it, no tests and no builds. They [make orders slow](#the-baseline-load), so the 12 minutes don't get clean, or a check fails that the lab would have passed.
+- **A Mac's lid and its screen.** Keep it on power, with its lid open, and don't lock it, [as for the baseline load](#the-baseline-load). If it sleeps after something was broken, the runner notices, and the experiment is an `error`.
+- **The lab.** Don't run `make up`, `make sweep` or `make baseline` next to it. The first two change what it is measuring, and the third sends traffic of its own, which nobody could tell apart. A game day doesn't start while a `make baseline` or another game day is going on, but nothing stops a `make baseline` that you start later.
 
 ## What the lab costs to run
 

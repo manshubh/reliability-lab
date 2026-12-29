@@ -27,7 +27,7 @@ ROOT = Path(__file__).parents[3]
 NAMES = read_names(ROOT / "reliability/slos", ROOT / "reliability/alerts", ROOT / "app/deploy/base")
 EXPERIMENTS = {e.id[:3]: e for e in load(ROOT / "experiments", NAMES)}
 OUTAGE = EXPERIMENTS["e03"]
-SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 
 @pytest.fixture
@@ -463,6 +463,15 @@ def test_a_signal_stops_the_run_and_the_lab_is_put_back(
     assert said(journal, "rollbacks") == PUT_BACK
     # Whoever listened before listens again.
     assert signal.getsignal(number) == signal.default_int_handler
+
+
+def test_ctrl_z_does_not_suspend_a_run(fakes: Fakes) -> None:
+    # Not sent: if this ever breaks, it would suspend the tests.
+    before, during = signal.getsignal(signal.SIGTSTP), []
+    fakes.trouble["still_on"] = lambda: during.append(signal.getsignal(signal.SIGTSTP))
+    fakes.play(translate(OUTAGE))
+    assert {*during} == {signal.SIG_IGN} != {before}
+    assert signal.getsignal(signal.SIGTSTP) == before
 
 
 def test_nohup_is_respected(fakes: Fakes) -> None:

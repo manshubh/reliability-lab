@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -114,6 +115,25 @@ def test_each_step_has_the_time_that_it_waits_and_more(experiment: Experiment) -
     assert waits.get("backlog-drains", 300) >= 180 + 30
     # For as long as the recovery may take: an order that still waits isn't lost.
     assert waits.get("no-orders-lost", 300) == waits["recover"] == 300
+
+
+def test_a_quick_try_waits_less_and_says_so() -> None:
+    whole, quick = translate(EXPERIMENTS["e03"]), translate(EXPERIMENTS["e03"], quiet=2)
+    assert engine.problem(quick) is None
+    [clean] = arguments(quick, "clean")
+    # 5 minutes more at most, as ever, and half a minute to look.
+    assert (clean["minutes"], clean["time_limit"]) == (2, (2 + 5) * 60 + 30)
+    assert [run["extensions"][0]["quiet"] for run in (whole, quick)] == [None, 2]
+    # Everything else is the same.
+    assert [step for step in quick["method"] if step["kind"] != "clean"] == [
+        step for step in whole["method"] if step["kind"] != "clean"
+    ]
+
+
+@pytest.mark.parametrize("quiet", [0, -1, 12, 13, 2.0, True, "2", ""])
+def test_a_quick_try_of_no_such_length(quiet: Any) -> None:
+    with pytest.raises(ValueError, match="QUIET must be a whole number from 1 to 11, "):
+        translate(EXPERIMENTS["e03"], quiet=quiet)
 
 
 def test_nothing_is_left_to_the_engine_that_it_does_badly() -> None:

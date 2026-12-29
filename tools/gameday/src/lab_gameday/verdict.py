@@ -8,13 +8,13 @@ ok, everything was put back, and every check has an answer.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import takewhile, zip_longest
 from typing import Any, Literal
 
 from lab_gameday.model import STANDARD_CHECKS, Crash, Experiment, RecoveredCheck, Variant
 from lab_gameday.outcome import CheckResult, Outcome
-from lab_gameday.translate import translate
+from lab_gameday.translate import only_a_try, translate
 
 type Word = Literal["pass", "fail", "xfail", "xpass", "skipped", "error"]
 
@@ -44,8 +44,18 @@ def decide(experiment: Experiment, variant_id: str | None, journal: Any) -> Verd
 
     The order matters. A lab that wasn't put back comes first, whatever else
     happened. Then whatever makes the measurement worthless, and only then what
-    was measured.
+    was measured. A run with fewer clean minutes has a flag, whatever came out.
     """
+    verdict = _decide(experiment, variant_id, journal)
+    try:
+        quiet = journal["experiment"]["extensions"][0]["quiet"]
+    except IndexError, KeyError, TypeError:
+        # Then the verdict is an error already.
+        return verdict
+    return verdict if quiet is None else replace(verdict, flags=[*verdict.flags, only_a_try(quiet)])
+
+
+def _decide(experiment: Experiment, variant_id: str | None, journal: Any) -> Verdict:
     results: list[CheckResult] = []
     try:
         variant = None if variant_id is None else experiment.variant(variant_id)
@@ -111,7 +121,8 @@ def _same_run(journal: Mapping[str, Any], experiment: Experiment, variant_id: st
     of = (made_from["experiment"], made_from["variant"])
     if of != (experiment.id, variant_id):
         raise _Doubt(f"the journal is of another run: {of[0]}, variant {of[1]}")
-    if journal["experiment"]["method"] != translate(experiment, variant_id)["method"]:
+    now = translate(experiment, variant_id, made_from["quiet"])
+    if journal["experiment"]["method"] != now["method"]:
         raise _Doubt("the run isn't the one that the file makes now: a limit was another, say")
     status, stopped_by = journal["status"], journal["stopped_by"]
     if (

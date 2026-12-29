@@ -1,14 +1,16 @@
-"""Command line entry point: ``gameday validate | show | write-schemas | check-schemas``."""
+"""Command line entry point: ``gameday validate | show | run | write-schemas | check-schemas``."""
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 
 from lab_gameday import schema
 from lab_gameday.files import ExperimentError, load, read_names
-from lab_gameday.model import Experiment
+from lab_gameday.model import Experiment, Names
+from lab_gameday.seams import LabError
 from lab_gameday.show import show
-from lab_gameday.translate import translate
+from lab_gameday.translate import Json, translate
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,12 +37,34 @@ def main(argv: list[str] | None = None) -> int:
         parents=[folders],
         help="print everything that an experiment would do, second by second, and do none of it",
     )
-    for command in (validate, show_run):
+    run = commands.add_parser(
+        "run",
+        parents=[folders],
+        help="break the running lab as the experiments say, one after the other, put it back, "
+        "and say what each of them showed",
+    )
+    for command in (validate, show_run, run):
         command.add_argument(
             "experiments", metavar="DIR", type=_folder, help="the folder of the experiment files"
         )
     show_run.add_argument("experiment", metavar="EXPERIMENT", help="its name, or e03 for short")
-    show_run.add_argument("--variant", metavar="VARIANT", help="one of its variants")
+    run.add_argument(
+        "experiment", metavar="EXPERIMENT", nargs="?", help="only this one; all, if left out"
+    )
+    for command in (show_run, run):
+        command.add_argument("--variant", metavar="VARIANT", help="one of its variants")
+        command.add_argument(
+            "--quiet",
+            metavar="N",
+            type=_number,
+            help="wait only so many clean minutes before the fault, for a try that proves nothing",
+        )
+    run.add_argument(
+        "--repository", metavar="DIR", type=_folder, required=True, help="the repository's folder"
+    )
+    run.add_argument(
+        "--evidence", metavar="DIR", type=Path, required=True, help="where the run's files go"
+    )
     write_schemas = commands.add_parser(
         "write-schemas", parents=[folders], help="write the JSON Schemas into the folder DIR"
     )
@@ -60,12 +84,16 @@ def main(argv: list[str] | None = None) -> int:
                 experiments = load(args.experiments, names)
                 print(f"experiments: {len(experiments)} complete files, and every check can fail")
             case "show":
-                experiment = _find(load(args.experiments, names), args.experiment)
-                try:
-                    run = translate(experiment, args.variant or None)
-                except ValueError as error:
-                    raise ExperimentError([str(error)]) from None
-                print(show(run))
+                [(_, only)] = _runs(args, names)
+                print(show(only))
+            case "run":
+                runs = _runs(args, names)
+                # Only here: the other commands read files, and need nothing that asks a lab.
+                from lab_gameday.real import running_lab
+                from lab_gameday.run import game_day
+
+                lab = partial(running_lab, args.repository, args.slos, args.evidence)
+                return game_day(runs, args.evidence, names.alerts, lab)
             case "write-schemas":
                 for name, text in schema.files(names).items():
                     (args.schemas / name).write_text(text, encoding="utf-8")
@@ -79,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     except ExperimentError as error:
         print(error, file=sys.stderr)
         return 1
+    # An OSError says which file or folder it is about.
+    except (LabError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -86,6 +118,24 @@ def _folder(path: str) -> Path:
     if not Path(path).is_dir():
         raise argparse.ArgumentTypeError(f"no such folder: {path}")
     return Path(path)
+
+
+def _number(text: str) -> object:
+    """What isn't a number stays what it is. Whoever needs one says what is possible."""
+    return int(text) if text.isdecimal() else text or None
+
+
+def _runs(args: argparse.Namespace, names: Names) -> list[tuple[Experiment, Json]]:
+    """The experiment that was asked for, or all of them, each with its run."""
+    experiments = load(args.experiments, names)
+    if args.experiment:
+        experiments = [_find(experiments, args.experiment)]
+    elif args.variant:
+        raise ExperimentError(["a VARIANT belongs to an experiment. Say which one: EXP=e03"])
+    try:
+        return [(e, translate(e, args.variant or None, args.quiet)) for e in experiments]
+    except ValueError as error:
+        raise ExperimentError([str(error)]) from None
 
 
 def _find(experiments: list[Experiment], name: str) -> Experiment:

@@ -12,8 +12,9 @@ fault:
   duration: 60s
 # Nothing to check during the fault but its alert: every request fails, by design.
 after:
-  # The best possible is some 55 seconds: a request that hangs fails up to 20 seconds
-  # after the return, and then users must be served well for 30.
+  # In two tries, it took 48 and 57 seconds. The gateway's pods need some 12 to be back,
+  # a request that hangs fails up to 20 after it began, and then users must be served
+  # well for 30.
   - {id: recovery, recovered: {within: 90s}}
 alerts:
   # The only alert that counts at the users' end. All the others count at the

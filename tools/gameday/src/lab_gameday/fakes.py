@@ -32,7 +32,7 @@ class Fakes:
         self.calls: list[tuple[str, float]] = []
         # By the method's name.
         self.trouble: dict[str, Callable[[], object]] = {}
-        # From when to when the lab was broken. None: not yet.
+        # From when to when the lab was broken, the last time. None: not yet.
         self.broke_at: float | None = None
         self.mended_at: float | None = None
         # The burn rates while it is broken. They are 0 otherwise.
@@ -62,12 +62,15 @@ class Fakes:
             for abort in control["provider"]["arguments"]["probes"]:
                 # The engine's addon waits in real seconds.
                 abort["frequency"] = 0.001
-        with steps.at_work(self.seams()):
-            return engine.run(run)
+        with steps.at_work(self.seams()), engine.Stops() as stops:
+            return engine.run(run, stops)
 
     def called(self, method: str) -> list[float]:
         """When a method was called, each time."""
         return [at for name, at in self.calls if name == method]
+
+    def is_broken(self) -> bool:
+        return self.broke_at is not None and self.mended_at is None
 
     def _asked(self, method: str) -> None:
         self.calls.append((method, self._now))
@@ -93,8 +96,9 @@ class Fakes:
 
     def apply(self, fault: Fault, turn: int) -> str:
         self._asked("apply")
-        if self.broke_at is None:
-            self.broke_at = self._now
+        if not self.is_broken():
+            # The first kill of several, or another experiment in the same lab.
+            self.broke_at, self.mended_at = self._now, None
         return f"applied the {fault.type}"
 
     def took_effect(self, fault: Fault, turn: int) -> str:
@@ -107,14 +111,14 @@ class Fakes:
 
     def remove(self, fault: Fault) -> str:
         self._asked("remove")
-        if self.broke_at is None or self.mended_at is not None:
+        if not self.is_broken():
             return "there was nothing to remove"
         self.mended_at = self._now
         return f"removed the {fault.type}"
 
     def is_gone(self, fault: Fault) -> str:
         self._asked("is_gone")
-        if self.broke_at is not None and self.mended_at is None:
+        if self.is_broken():
             raise LabError(f"the {fault.type} is still there")
         return f"the {fault.type} is gone"
 

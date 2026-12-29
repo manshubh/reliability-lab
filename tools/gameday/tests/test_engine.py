@@ -1,6 +1,7 @@
 """The one module that knows Chaos Toolkit. What it does with a run is in test_run.py."""
 
 import json
+import logging
 import platform
 import re
 from pathlib import Path
@@ -53,7 +54,7 @@ def test_a_wrong_run_is_refused_before_it_starts() -> None:
     step(elsewhere, "watch")["func"] = "wach"
     assert "'wach'" in str(engine.problem(elsewhere))
     with pytest.raises(ValueError, match=r"this is no run for Chaos Toolkit: .*'wach'"):
-        engine.run(elsewhere)
+        engine.run(elsewhere, engine.Stops())
 
 
 def test_the_journal_does_not_name_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,3 +75,16 @@ def test_a_run_is_left_as_it_was() -> None:
 def test_steps_outside_a_run_say_so() -> None:
     with pytest.raises(RuntimeError, match="only work inside at_work"):
         steps.look(fault={}, time_limit=1)
+
+
+def test_the_engines_log_is_a_file_and_names_no_home_folder(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    logger, file = logging.getLogger("chaostoolkit"), tmp_path / "engine.log"
+    with engine.logged(file):
+        logger.debug("a control in %s failed", Path.home() / "lab")
+    assert file.read_text().endswith(" DEBUG a control in ~/lab failed\n")
+    assert capfd.readouterr() == ("", "")
+    # The next experiment has a file of its own.
+    logger.debug("later")
+    assert "later" not in file.read_text()

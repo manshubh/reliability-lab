@@ -411,6 +411,27 @@ def test_a_journal_of_another_run() -> None:
     )
 
 
+def test_a_quick_try_has_its_flag_whatever_came_out() -> None:
+    flag = "only 2 min of clean traffic before the fault, not 12: a try, and no evidence"
+    quick = Fakes().play(translate(OUTAGE, quiet=2))
+    said = decide(OUTAGE, None, quick)
+    assert (said.verdict, list(said.flags)) == ("pass", [flag])
+    # Beside the flag that a verdict has anyway.
+    [_, last] = decide(outage(**weak("db-connections")), None, quick).flags
+    assert last == flag
+    not_ok("is-gone", "rollbacks")(quick)
+    assert (decide(OUTAGE, None, quick).verdict, *decide(OUTAGE, None, quick).flags) == (
+        "error",
+        flag,
+    )
+
+
+def test_a_quick_try_cannot_pass_for_a_whole_run() -> None:
+    quick = Fakes().play(translate(OUTAGE, quiet=2))
+    quick["experiment"]["extensions"][0]["quiet"] = None
+    assert decide(OUTAGE, None, quick).reason.startswith("the run isn't the one that the file")
+
+
 @pytest.mark.parametrize(
     "other",
     [
@@ -480,6 +501,11 @@ def damages(journal: Json) -> Iterator[tuple[str, Json]]:
             all_of(put(["stopped_by"], by), put(["status"], "interrupted")),
         )
     yield damaged("deviated", put(["deviated"], True))
+    made_from = ["experiment", "extensions", 0]
+    for key in ("experiment", "variant", "quiet"):
+        yield damaged(f"doesn't say of which {key}", without([*made_from, key]))
+    for quiet in (0, 2, 12, 2.0, "2", True):
+        yield damaged(f"quiet {quiet!r}", put([*made_from, "quiet"], quiet))
     for answer in (TOO_MUCH, NO_ANSWER, {}, None):
         yield damaged(f"safeguards {answer}", put(["safeguards"], {"run": {"output": answer}}))
     yield damaged("safeguards null", put(["safeguards"], None))

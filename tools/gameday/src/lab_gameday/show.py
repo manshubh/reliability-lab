@@ -7,7 +7,7 @@ get, so what is shown can't differ from what is done.
 import textwrap
 from collections.abc import Iterator, Sequence
 
-from lab_gameday.translate import ABORT_EVERY_SECONDS, Json
+from lab_gameday.translate import ABORT_EVERY_SECONDS, Json, only_a_try
 
 _WIDTH = 100
 _ABOUT = (
@@ -24,6 +24,7 @@ def show(run: Json) -> str:
     lines = [
         f"{made_from['experiment']}{variant}: {run['title']}",
         *_wrapped(run["description"]),
+        *([f"QUIET: {only_a_try(made_from['quiet'])}"] if made_from["quiet"] else []),
         "",
         *_wrapped(_ABOUT),
         "",

@@ -99,13 +99,18 @@ def _current() -> _Run:
     return _run
 
 
-class _OutOfTimeError(BaseException):
+def over() -> bool:
+    """Whether the experiment has ended, so that the steps left only say why they weren't run."""
+    return bool(_current().ended)
+
+
+class OutOfTimeError(BaseException):
     """Not an Exception, so that no `except Exception` on its way out takes it for its own."""
 
 
 @contextmanager
-def _alarm(seconds: float) -> Iterator[None]:
-    """Raise _OutOfTimeError in here once the time is up, even in a call that hangs.
+def alarm(seconds: float) -> Iterator[None]:
+    """Raise OutOfTimeError in here once the time is up, even in a call that hangs.
 
     An alarm signal, because nothing else gets out of such a call. In a thread,
     the call would go on after we had given up on it, and could still break
@@ -113,7 +118,7 @@ def _alarm(seconds: float) -> Iterator[None]:
     """
 
     def ring(*_: object) -> NoReturn:
-        raise _OutOfTimeError
+        raise OutOfTimeError
 
     before = signal.signal(signal.SIGALRM, ring)
     # Every second from then on: Python drops an exception that is raised in a destructor.
@@ -152,10 +157,10 @@ def step[**P](
             try:
                 if "fault" in arguments:
                     arguments["fault"] = _FAULT.validate_python(arguments["fault"])
-                with _alarm(time_limit):
+                with alarm(time_limit):
                     done = do(run, **arguments)  # type: ignore[call-arg]
                 return (Outcome(kind, True, done) if isinstance(done, str) else done).as_json()
-            except _OutOfTimeError:
+            except OutOfTimeError:
                 why = f"not done within {time_limit:g} s"
             except LabError as error:
                 why = str(error)
