@@ -1,0 +1,484 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Written by `make schemas` from the code in tools/gameday. Never edit it.",
+  "$defs": {
+    "CheckResult": {
+      "additionalProperties": false,
+      "description": "Whether one check held.\n\n`holds` is empty if nobody could say: that is never a pass, and never a failure\nof the lab. `limit` and `measured` are what a person would say. `value` is the\nnumber in `measured`, to compare with other runs, and in the same unit: a share\nis 87 and not 0.87, a time is in seconds. It is empty if there is no answer, or\nnone that is a number: \"not in the 210 s that were looked at\" isn't 210.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "holds": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Holds"
+        },
+        "limit": {
+          "title": "Limit",
+          "type": "string"
+        },
+        "measured": {
+          "title": "Measured",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "holds",
+        "limit",
+        "measured"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "Moment": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "Numbers": {
+      "additionalProperties": false,
+      "description": "What is compared from run to run, beside the `value` of each check.",
+      "properties": {
+        "seconds_to_recovery": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "from `repaired` to `recovered`. null: nobody saw that",
+          "title": "Seconds To Recovery"
+        },
+        "seconds_to_alert": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "for each alert that began after `broke`, from there to the first time that it reached the sink, by two clocks that are up to 1 s apart. null for one that the experiment's file names and that didn't come. null for all: nothing broke, or what the sink got wasn't kept",
+          "title": "Seconds To Alert"
+        },
+        "peak_burn": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "for each SLO with a check, its highest burn rate over 2 minutes that lie in the fault, by the gateway's count or the users', whichever is worse. null: not known",
+          "title": "Peak Burn",
+          "type": "object"
+        }
+      },
+      "required": [
+        "seconds_to_recovery",
+        "seconds_to_alert",
+        "peak_burn"
+      ],
+      "title": "Numbers",
+      "type": "object"
+    },
+    "Rang": {
+      "additionalProperties": false,
+      "description": "One time that an alert rang, as the alert sink saw it, which is where a phone would be.",
+      "properties": {
+        "alert": {
+          "title": "Alert",
+          "type": "string"
+        },
+        "began": {
+          "$ref": "#/$defs/Moment",
+          "description": "when Prometheus first saw a reason for it"
+        },
+        "reached": {
+          "$ref": "#/$defs/Moment",
+          "description": "when the sink first heard of it"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "when the sink heard that it was over. null: not for as long as anybody looked"
+        }
+      },
+      "required": [
+        "alert",
+        "began",
+        "reached",
+        "ended"
+      ],
+      "title": "Rang",
+      "type": "object"
+    },
+    "Result": {
+      "additionalProperties": false,
+      "description": "What one experiment showed.",
+      "properties": {
+        "experiment": {
+          "title": "Experiment",
+          "type": "string"
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "which protection was off. null: none",
+          "title": "Variant"
+        },
+        "quiet_minutes": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "how many minutes had to be clean before anything was broken. With fewer than usual, it was a quick try and proves nothing: a flag says so. null: not known",
+          "title": "Quiet Minutes"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Word",
+          "description": "error: nothing was learned about the lab, whatever the numbers say"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "flags": {
+          "description": "what to look at, although it doesn't change the verdict",
+          "items": {
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "checks": {
+          "description": "every check that was judged, and no other",
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "timeline": {
+          "$ref": "#/$defs/Timeline"
+        },
+        "numbers": {
+          "$ref": "#/$defs/Numbers"
+        }
+      },
+      "required": [
+        "experiment",
+        "variant",
+        "quiet_minutes",
+        "verdict",
+        "reason",
+        "flags",
+        "checks",
+        "timeline",
+        "numbers"
+      ],
+      "title": "Result",
+      "type": "object"
+    },
+    "Timeline": {
+      "additionalProperties": false,
+      "description": "When it happened. null: it didn't, or nobody knows when.",
+      "properties": {
+        "clean_from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "the start of the clean minutes"
+        },
+        "clean_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "their end"
+        },
+        "broke": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "just before the fault was applied, for a crash the first time"
+        },
+        "took_effect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "when a probe of our own first saw it"
+        },
+        "repaired": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "when the fault had been taken away"
+        },
+        "seen_gone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "when what it broke was seen to be whole again"
+        },
+        "recovered": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Moment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "from when on users were served as before, for 30 s at least"
+        },
+        "alerts": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Rang"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "every alert that reached the sink, the first one first. null: what the sink got wasn't kept",
+          "title": "Alerts"
+        }
+      },
+      "required": [
+        "clean_from",
+        "clean_to",
+        "broke",
+        "took_effect",
+        "repaired",
+        "seen_gone",
+        "recovered",
+        "alerts"
+      ],
+      "title": "Timeline",
+      "type": "object"
+    },
+    "Word": {
+      "enum": [
+        "pass",
+        "fail",
+        "xfail",
+        "xpass",
+        "skipped",
+        "error"
+      ],
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A whole run: one game day, with all its experiments.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "run": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "as in run.json: the commit, whether anything wasn't committed (`dirty`), and where it ran",
+      "title": "Run"
+    },
+    "machine": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "as in run.json",
+      "title": "Machine"
+    },
+    "started": {
+      "$ref": "#/$defs/Moment"
+    },
+    "ended": {
+      "$ref": "#/$defs/Moment"
+    },
+    "verdicts": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "how many experiments have each verdict",
+      "propertyNames": {
+        "$ref": "#/$defs/Word"
+      },
+      "title": "Verdicts",
+      "type": "object"
+    },
+    "experiments": {
+      "items": {
+        "$ref": "#/$defs/Result"
+      },
+      "title": "Experiments",
+      "type": "array"
+    },
+    "without_result": {
+      "description": "the experiments that were planned and aren't among them: the run was stopped before they began, or what they showed is lost",
+      "items": {
+        "type": "string"
+      },
+      "title": "Without Result",
+      "type": "array"
+    },
+    "alerts_never_rung": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "the alerts that no experiment of this run made ring, so nobody knows whether they work. One that began before the fault doesn't count. null: not known, as an experiment's alerts weren't kept",
+      "title": "Alerts Never Rung"
+    },
+    "failures": {
+      "description": "what went wrong beside the experiments, such as traffic that wasn't sent as planned, or evidence that is missing. The verdicts don't know of it. []: nothing",
+      "items": {
+        "type": "string"
+      },
+      "title": "Failures",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "run",
+    "machine",
+    "started",
+    "ended",
+    "verdicts",
+    "experiments",
+    "without_result",
+    "alerts_never_rung",
+    "failures"
+  ],
+  "title": "Results",
+  "type": "object"
+}

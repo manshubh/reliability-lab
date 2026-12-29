@@ -53,6 +53,11 @@ class Outcome:
     # Only for a step of the kind "check". Such a step is ok when it has an answer,
     # whichever it is.
     check: CheckResult | None = None
+    # When it happened, in seconds since 1970: for the clean minutes, when they were over;
+    # for a break, just before it was applied; for a repair, when it was done; for the
+    # recovery, when the users were served again, which is before anybody knew. None: the
+    # step has no such moment, or never got to it.
+    at: float | None = None
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -65,14 +70,17 @@ class Outcome:
             # It has a default for whoever makes a result. In a journal, it can't be left out.
             if check and "value" not in check:
                 raise KeyError("value")
-            value = check and check["value"]
-            if value is not None and not is_number(value):
-                raise TypeError(f"{value!r} is no number")
+            if not isinstance(fields["said"], str):
+                raise TypeError(f"{fields['said']!r} is no sentence")
+            for number in (fields["at"], check and check["value"]):
+                if number is not None and not is_number(number):
+                    raise TypeError(f"{number!r} is no number")
             return cls(
                 kind=fields["kind"],
                 ok=fields["ok"],
                 said=fields["said"],
                 check=CheckResult(**check) if check else None,
+                at=fields["at"],
             )
         except (KeyError, TypeError) as error:
             raise ValueError(f"not what a step says: {fields!r} ({error!r})") from None

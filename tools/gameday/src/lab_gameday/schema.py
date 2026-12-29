@@ -1,17 +1,30 @@
-"""The experiment files' JSON Schema, for editors: they complete the fields and mark mistakes.
+"""The JSON Schemas in schemas/, made from the models in the code.
 
-It comes from the same models that check the files, and has the names of the SLOs,
-the alerts and the services in it, as they are now. It knows less than `gameday
-validate`: that a limit can never be broken, for example, no schema can say.
+The experiment files' is for editors: they complete the fields and mark mistakes.
+It has the names of the SLOs, the alerts and the services in it, as they are now. It
+knows less than `gameday validate`: that a limit can never be broken, for example, no
+schema can say.
+
+The results' is for whoever reads a run's results.json, and says what each number means.
 """
 
 import json
+from typing import Any
 
 from lab_gameday.measures import MEASURES
 from lab_gameday.model import Experiment, Names
+from lab_gameday.results import Results
 
 
-def render(names: Names) -> str:
+def files(names: Names) -> dict[str, str]:
+    """What is in each of them, by the name of the file."""
+    return {
+        "experiment.schema.json": _written(_experiment(names)),
+        "results.schema.json": _written(Results.model_json_schema()),
+    }
+
+
+def _experiment(names: Names) -> dict[str, Any]:
     schema = Experiment.model_json_schema()
     known = schema["$defs"]
     known["SloName"]["enum"] = sorted(names.slos)
@@ -21,6 +34,10 @@ def render(names: Names) -> str:
     known["MeasureName"]["oneOf"] = [
         {"const": name, "description": measure.description} for name, measure in MEASURES.items()
     ]
+    return schema
+
+
+def _written(schema: dict[str, Any]) -> str:
     header = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$comment": "Written by `make schemas` from the code in tools/gameday. Never edit it.",

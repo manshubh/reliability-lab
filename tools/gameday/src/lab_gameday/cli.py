@@ -1,4 +1,4 @@
-"""Command line entry point: ``gameday validate | show | write-schema | check-schema``."""
+"""Command line entry point: ``gameday validate | show | write-schemas | check-schemas``."""
 
 import argparse
 import sys
@@ -41,16 +41,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     show_run.add_argument("experiment", metavar="EXPERIMENT", help="its name, or e03 for short")
     show_run.add_argument("--variant", metavar="VARIANT", help="one of its variants")
-    write_schema = commands.add_parser(
-        "write-schema", parents=[folders], help="write the files' JSON Schema into FILE"
+    write_schemas = commands.add_parser(
+        "write-schemas", parents=[folders], help="write the JSON Schemas into the folder DIR"
     )
-    check_schema = commands.add_parser(
-        "check-schema",
+    check_schemas = commands.add_parser(
+        "check-schemas",
         parents=[folders],
-        help="fail unless FILE holds exactly what write-schema would put there",
+        help="fail unless DIR holds exactly what write-schemas would put there",
     )
-    for command in (write_schema, check_schema):
-        command.add_argument("file", metavar="FILE", type=Path, help="the schema's file")
+    for command in (write_schemas, check_schemas):
+        command.add_argument("schemas", metavar="DIR", type=_folder, help="the schemas' folder")
     args = parser.parse_args(argv)
 
     try:
@@ -66,11 +66,16 @@ def main(argv: list[str] | None = None) -> int:
                 except ValueError as error:
                     raise ExperimentError([str(error)]) from None
                 print(show(run))
-            case "write-schema":
-                args.file.write_text(schema.render(names), encoding="utf-8")
-                print(f"wrote {args.file}")
-            case "check-schema":
-                return _check_schema(args.file, schema.render(names))
+            case "write-schemas":
+                for name, text in schema.files(names).items():
+                    (args.schemas / name).write_text(text, encoding="utf-8")
+                    print(f"wrote {args.schemas / name}")
+            case "check-schemas":
+                # Every one, so that a person sees all that is different at once.
+                return max(
+                    _check_schema(args.schemas / name, text)
+                    for name, text in schema.files(names).items()
+                )
     except ExperimentError as error:
         print(error, file=sys.stderr)
         return 1

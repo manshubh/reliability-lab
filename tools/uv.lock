@@ -274,6 +274,7 @@ source = { editable = "gameday" }
 dependencies = [
     { name = "chaostoolkit-addons" },
     { name = "chaostoolkit-lib" },
+    { name = "lab-budget" },
     { name = "lab-load" },
     { name = "lab-slos" },
     { name = "pydantic" },
@@ -285,6 +286,7 @@ dependencies = [
 requires-dist = [
     { name = "chaostoolkit-addons", specifier = ">=0.12.0" },
     { name = "chaostoolkit-lib", specifier = ">=1.45.1" },
+    { name = "lab-budget", editable = "budget" },
     { name = "lab-load", editable = "load" },
     { name = "lab-slos", editable = "slos" },
     { name = "pydantic", specifier = ">=2.14" },

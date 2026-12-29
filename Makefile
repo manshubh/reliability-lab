@@ -195,10 +195,10 @@ test-slos:
 # Every experiment names only SLOs, alerts and services that are there, and has
 # limits that a failure can break. A misspelled one would be found out only with
 # the lab already broken for it. Before test-python, as test-slos is: the tests
-# there read these files, too. Then: is the schema the one that the code makes?
+# there read these files, too. Then: are the schemas those that the code makes?
 test-experiments:
 	$(PY) gameday validate ../experiments $(EXPERIMENT_NAMES)
-	$(PY) gameday check-schema ../schemas/experiment.schema.json $(EXPERIMENT_NAMES)
+	$(PY) gameday check-schemas ../schemas $(EXPERIMENT_NAMES)
 
 test-python:
 	$(PY) pytest
@@ -236,8 +236,8 @@ dashboards: | require-tools ## Write the Grafana dashboards' JSON from their cod
 alerts: | require-tools ## Write the Prometheus rules that warn when a promise is in danger, from the SLO files
 	$(PY) slos write-alerts ../reliability/slos ../reliability/alerts/slos.yaml
 
-schemas: | require-tools ## Write the schema that lets an editor complete and check the experiment files
-	$(PY) gameday write-schema ../schemas/experiment.schema.json $(EXPERIMENT_NAMES)
+schemas: | require-tools ## Write the schemas: of the experiment files, for an editor, and of a run's results
+	$(PY) gameday write-schemas ../schemas $(EXPERIMENT_NAMES)
 
 # Each check needs the pinned tools, whether it runs alone or as part of
 # `make lint`. Make runs require-tools once per invocation, not once per check.

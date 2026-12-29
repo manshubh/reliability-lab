@@ -132,7 +132,8 @@ def step[**P](
 
     The step takes two more arguments. `time_limit` is how long it may take, in
     seconds. With `always`, it runs even when the experiment has ended: that is
-    for the way back.
+    for the way back. A step that is about a moment returns that as well, in an
+    `Outcome`: the time of a break or a repair counts in every later number.
 
     Once a step has raised, the experiment has ended, and the steps after it only
     say why they weren't run. Two kinds have more to say than that. A `recover`
@@ -197,7 +198,7 @@ def undo_variant(run: _Run, variables: Variables) -> str:
 
 
 @step("clean")
-def clean(run: _Run, minutes: float, more: float) -> str:
+def clean(run: _Run, minutes: float, more: float) -> Outcome:
     """Let `minutes` go by, and up to `more` until the last `minutes` were clean."""
     clock, seconds = run.seams.clock, minutes * 60
     clock.sleep(seconds)
@@ -206,7 +207,7 @@ def clean(run: _Run, minutes: float, more: float) -> str:
         now = clock.time()
         run.clean = (now - seconds, now)
         try:
-            return run.seams.lab.was_clean(seconds)
+            return Outcome("clean", True, run.seams.lab.was_clean(seconds), at=now)
         except LabError as error:
             if now >= give_up:
                 raise LabError(f"still not clean after {more:g} minutes more: {error}") from None
@@ -214,7 +215,7 @@ def clean(run: _Run, minutes: float, more: float) -> str:
 
 
 @step("break")
-def break_it(run: _Run, fault: Fault, turn: int, at: float, aborts: list[str]) -> str:
+def break_it(run: _Run, fault: Fault, turn: int, at: float, aborts: list[str]) -> Outcome:
     """Apply the fault, `at` seconds after it was first applied."""
     if run.broke_at is None:
         # An addon asks for the aborts, and if it can't start, only the engine's debug log says so.
@@ -223,14 +224,17 @@ def break_it(run: _Run, fault: Fault, turn: int, at: float, aborts: list[str]) -
                 raise LabError(f"nothing was broken: nobody watches whether {name}")
         run.broke_at = run.seams.clock.time()
     _keep_watching(run, fault, at)
-    if (late := run.seams.clock.time() - run.broke_at - at) > _KILL_LATE_BY:
+    now = run.seams.clock.time()
+    if (late := now - run.broke_at - at) > _KILL_LATE_BY:
         raise LabError(f"no more kills: this one is {late:.0f} s late, and too close to the next")
-    return run.seams.faults.apply(fault, turn)
+    # From before it was applied: nobody knows when in that second it began to hurt.
+    return Outcome("break", True, run.seams.faults.apply(fault, turn), at=now)
 
 
 @step("took-effect")
-def took_effect(run: _Run, fault: Fault, turn: int) -> str:
-    return run.seams.faults.took_effect(fault, turn)
+def took_effect(run: _Run, fault: Fault, turn: int) -> Outcome:
+    said = run.seams.faults.took_effect(fault, turn)
+    return Outcome("took-effect", True, said, at=run.seams.clock.time())
 
 
 @step("watch")
@@ -249,19 +253,21 @@ def _keep_watching(run: _Run, fault: Fault, until: float) -> None:
 
 
 @step("repair")
-def repair(run: _Run, fault: Fault) -> str:
+def repair(run: _Run, fault: Fault) -> Outcome:
     first = run.mending_at is None
     if first:
         run.mending_at = run.seams.clock.time()
     said = run.seams.faults.remove(fault)
+    now = run.seams.clock.time()
     if first:
-        run.mended_at = run.settled_at = run.seams.clock.time()
-    return said
+        run.mended_at = run.settled_at = now
+    return Outcome("repair", True, said, at=now)
 
 
 @step("is-gone")
-def is_gone(run: _Run, fault: Fault) -> str:
-    return run.seams.faults.is_gone(fault)
+def is_gone(run: _Run, fault: Fault) -> Outcome:
+    said = run.seams.faults.is_gone(fault)
+    return Outcome("is-gone", True, said, at=run.seams.clock.time())
 
 
 @step("recover")
@@ -282,10 +288,10 @@ def recover(run: _Run, wait_up_to: float) -> Outcome:
     if in_time is None:
         raise LabError(f"nobody could see whether the users are served as before: {said}")
     run.settled_at = run.mended_at + after if in_time else run.seams.clock.time()
-    served = f"served as before {after:.0f} s after the repair"
-    return Outcome(
-        "recover", in_time, served if in_time else f"not within {wait_up_to:g} s: {said}"
-    )
+    if not in_time:
+        return Outcome("recover", False, f"not within {wait_up_to:g} s: {said}")
+    served = f"served as before {math.ceil(after)} s after the repair"
+    return Outcome("recover", True, served, at=run.settled_at)
 
 
 @step("check")

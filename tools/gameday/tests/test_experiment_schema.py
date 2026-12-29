@@ -1,4 +1,4 @@
-"""The committed schema can't fall behind the code, or behind the names it offers."""
+"""The committed schemas can't fall behind the code, or behind the names they offer."""
 
 import json
 from pathlib import Path
@@ -18,13 +18,12 @@ FOLDERS = [
 
 @pytest.fixture
 def written(tmp_path: Path) -> Path:
-    file = tmp_path / "experiment.schema.json"
-    assert main(["write-schema", str(file), *FOLDERS]) == 0
-    return file
+    assert main(["write-schemas", str(tmp_path), *FOLDERS]) == 0
+    return tmp_path / "experiment.schema.json"
 
 
 def test_what_is_written_passes_the_check(written: Path) -> None:
-    assert main(["check-schema", str(written), *FOLDERS]) == 0
+    assert main(["check-schemas", str(written.parent), *FOLDERS]) == 0
 
 
 def test_the_schema_offers_the_names_there_are(written: Path) -> None:
@@ -39,13 +38,14 @@ def test_a_schema_that_was_changed_by_hand_is_refused(
     written: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     written.write_text(written.read_text().replace('"browse-latency"', '"browse-speed"'))
-    assert main(["check-schema", str(written), *FOLDERS]) == 1
+    assert main(["check-schemas", str(written.parent), *FOLDERS]) == 1
     assert f"{written} isn't what the code makes" in capsys.readouterr().err
 
 
-def test_a_schema_that_is_gone_is_refused(written: Path) -> None:
-    written.unlink()
-    assert main(["check-schema", str(written), *FOLDERS]) == 1
+@pytest.mark.parametrize("name", ["experiment.schema.json", "results.schema.json"])
+def test_a_schema_that_is_gone_is_refused(written: Path, name: str) -> None:
+    (written.parent / name).unlink()
+    assert main(["check-schemas", str(written.parent), *FOLDERS]) == 1
 
 
 @pytest.mark.parametrize("file", sorted((REPO / "experiments").glob("*.yaml")))

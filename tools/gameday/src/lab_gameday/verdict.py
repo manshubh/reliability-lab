@@ -20,6 +20,8 @@ type Word = Literal["pass", "fail", "xfail", "xpass", "skipped", "error"]
 
 # What a step has to say that the run was stopped in the middle of.
 _CUT = "it was stopped in the middle"
+# These are about a moment. An ok without one leaves a hole in every time that is counted from it.
+_HAVE_A_MOMENT = ("clean", "break", "took-effect", "repair", "is-gone", "recover")
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,8 @@ def _outcome(entry: Mapping[str, Any]) -> Outcome:
     # Or the text "false" would count as a yes.
     if outcome.kind != kind or not all(isinstance(answer, bool | None) for answer in answers):
         raise _Doubt(f"{kind}: this is no outcome of such a step: {entry['output']}")
+    if outcome.ok and outcome.at is None and kind in _HAVE_A_MOMENT:
+        raise _Doubt(f"{kind}: it doesn't say when that was")
     return outcome
 
 

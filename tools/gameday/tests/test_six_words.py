@@ -505,6 +505,8 @@ def damages(journal: Json) -> Iterator[tuple[str, Json]]:
                 yield damaged(f"{what} without {key}", without([*at, "output", key]))
             for value in NOT_A_YES:
                 yield damaged(f"{what} is ok: {value!r}", put([*at, "output", "ok"], value))
+            if entry["output"]["at"]:
+                yield damaged(f"{what} at no time", put([*at, "output", "at"], None))
             if check := entry["output"]["check"]:
                 its = [*at, "output", "check"]
                 yield damaged(f"{check['id']} without a result", put(its, None))
