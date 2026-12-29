@@ -9,6 +9,10 @@ from typing import Literal
 
 type Unit = Literal["count", "per second", "share", "seconds"]
 
+# How old a reading may be. One comes every 5 s. Left alone, Prometheus goes back for
+# up to 5 minutes, and an old value looks like a new one.
+FRESH_SECONDS = 6
+
 
 @dataclass(frozen=True)
 class Measure:
@@ -18,9 +22,12 @@ class Measure:
     # PromQL with one series as its answer. None: Prometheus can't know it, so the
     # runner counts it, once, for the whole experiment. It has no value "before".
     query: str | None = None
+    # Which pods it is read from, as labels of `up`. While one of them is there and can't
+    # be read, there is no answer. "": from one pod, without which the query has none.
+    pods: str = ""
     # How far back a reading looks, in seconds. One that is taken any sooner after
     # a moment also shows what was before that moment.
-    looks_back: float = 0
+    looks_back: int = 0
     # The most it can be. No limit over it can be broken, and no `at_most` that says
     # just this. A `below` that does can: a full pool isn't below 100%.
     highest: float | None = None
@@ -33,13 +40,14 @@ MEASURES = {
         "number of calls that the workers make to payments-sim each second, answered or not",
         "per second",
         'sum(rate(http_client_requests_total{job="worker",peer="payments-sim"}[30s]))',
+        pods='job="worker"',
         looks_back=30,
     ),
     # From the database: a gauge of the worker's would be gone when the worker is.
     "orders-pending": Measure(
         "number of orders placed and not completed yet",
         "count",
-        "max(cnpg_orders_pending_count)",
+        f"max(last_over_time(cnpg_orders_pending_count[{FRESH_SECONDS}s]))",
     ),
     "orders-lost": Measure(
         "number of orders that a user was told are accepted and that never completed, "
@@ -51,14 +59,17 @@ MEASURES = {
     "db-connections-in-use": Measure(
         "number of database connections in use at once by one worker pod",
         "count",
-        'max(db_pool_connections{job="worker",state="in_use"})',
+        f'max(last_over_time(db_pool_connections{{job="worker",state="in_use"}}[{FRESH_SECONDS}s]))',
+        pods='job="worker"',
         # DB_MAX_CONNS, for as long as no Deployment sets it.
         highest=8,
     ),
     "db-pool-in-use": Measure(
         "share of a pod's database connections in use at once, in any service",
         "share",
-        'max(db_pool_connections{state="in_use"} / ignoring(state) db_pool_connections_max)',
+        f'max(last_over_time(db_pool_connections{{state="in_use"}}[{FRESH_SECONDS}s])'
+        f" / ignoring(state) last_over_time(db_pool_connections_max[{FRESH_SECONDS}s]))",
+        pods='job=~"api|orders|worker"',
         highest=1,
     ),
     "seconds-until-ready": Measure(

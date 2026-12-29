@@ -109,12 +109,17 @@ def test_an_order_that_still_waits_is_not_lost_yet(fakes: Fakes) -> None:
     assert answers(fakes.play(translate(OUTAGE)))["no-orders-lost"] is True
 
 
-def test_the_orders_that_count_were_accepted_before_the_repair(fakes: Fakes) -> None:
-    """Later ones are still on their way when somebody counts, and would look lost."""
+@pytest.mark.parametrize(("burn", "recovered_after"), [(0, 0), (60, 5)])
+def test_the_orders_that_count_were_accepted_before_the_end_of_the_recovery(
+    fakes: Fakes, burn: float, recovered_after: int
+) -> None:
+    """One from just after the repair can still get lost, also if users never noticed the fault."""
+    fakes.burns["place-order-availability"] = burn
     fakes.play(translate(OUTAGE))
     [cleaned] = fakes.called("was_clean")
     [repaired, _] = fakes.called("remove")
-    assert fakes.counted == [("orders-lost", cleaned - 12 * 60, repaired)]
+    end = repaired + recovered_after + 30
+    assert fakes.counted == [("orders-lost", cleaned - 12 * 60, end)]
 
 
 def test_a_lab_that_is_not_clean_is_not_broken(fakes: Fakes) -> None:
@@ -233,6 +238,19 @@ def test_an_abort_forgives_two_questions_without_an_answer(fakes: Fakes) -> None
         assert not too_much(fakes)
 
 
+def test_an_abort_that_reads_nothing_says_so(fakes: Fakes, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fakes, "burn", lambda *_: [])
+    with steps.at_work(fakes.seams()):
+        steps.break_it(fault=FAULT, turn=0, at=0, aborts=[], time_limit=1)
+        fakes.sleep(30 + steps.LOOK_EVERY)
+        *_, last = [steps.bearable("it hurts", "browse-availability", 10, 30) for _ in range(3)]
+    assert last == {
+        "reading": None,
+        "said": "no answer 3 times in a row to whether it hurts: "
+        "nothing was read of browse-availability",
+    }
+
+
 def test_nothing_is_broken_when_an_abort_does_not_watch(
     fakes: Fakes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -291,6 +309,9 @@ def test_a_lab_that_does_not_recover_is_judged(
     assert words(journal, "recover").startswith("not within 300 s: not in the 330 s that were ")
     # Then there is no recovery to count from. The alerts get their time all the same.
     assert ("check", None) not in said(journal)
+    # And no order counts that is still to come when somebody asks.
+    [(_, _, end)] = fakes.counted
+    assert end <= fakes.called("count")[0]
 
 
 def test_a_recovery_that_nobody_could_see_is_not_judged(

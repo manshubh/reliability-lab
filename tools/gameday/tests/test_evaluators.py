@@ -106,6 +106,12 @@ A_HOLE = "not known: readings are missing. As far as was seen, "
             None,
             f"{A_HOLE}0.2 all the time",
         ),
+        # What was in the hole can't make up for this.
+        (
+            read(lambda at: 3.4 if at == 1172 else 0.2, *PEAK, between(1142, 1147)),
+            False,
+            "3.4 at its worst, 172 s into the fault",
+        ),
         (read(0, *PEAK, EVERYTHING), None, "not known: nothing was read"),
         (read(math.nan, *PEAK), None, "not known: nothing was read"),
         (Readings([], BROKE, BROKE), None, "not known: nothing was read"),
@@ -349,6 +355,20 @@ def test_the_recovery(
 ) -> None:
     result = recovered(WITHIN_90, *users(browse, view))
     assert result == CheckResult("recovery", holds, "within 90 s", said)
+
+
+def test_a_recovery_that_is_too_late_whatever_nobody_saw() -> None:
+    """With the gateway away nobody gets an answer, so there is no share of slow ones."""
+
+    def late(until: float) -> CheckResult:
+        burns, bad = users(between(BROKE, MENDED + until), never)
+        nobody = [(at, burn if at > 1260 else math.nan) for at, burn in burns[VIEW].samples]
+        return recovered(WITHIN_90, burns | {VIEW: Readings(nobody, MENDED, 1500)}, bad)
+
+    assert late(until=20).holds is True
+    result = late(until=110)
+    assert result.holds is False
+    assert result.measured == f"after 142 s (the last: {BROWSE})"
 
 
 def test_a_burn_rate_of_1_is_not_good() -> None:

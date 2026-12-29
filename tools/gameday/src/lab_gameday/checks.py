@@ -4,8 +4,8 @@ Readings come in, and an answer goes out: there is no clock here and no network,
 so every answer can be tried out, and worked out again from a run's evidence.
 
 Prometheus reads every 5 s. If two readings in a row are missing, that is a hole.
-A hole counts as bad. If a check holds all the same, it holds. If it doesn't,
-nobody knows: `holds` is None.
+Whatever was in it, good or bad, a check that holds either way holds, and one that
+fails either way has failed. Otherwise nobody knows: `holds` is None.
 """
 
 import math
@@ -202,7 +202,8 @@ def _highest(
     said = f"{say(worst)} at its worst, {at - broke_at:.0f} s into the fault"
     if all(value == worst for _, value in known):
         said = f"{say(worst)} all the time"
-    if len(known) < len(seen):
+    # What was seen is enough to fail. To hold, all of it must have been seen.
+    if len(known) < len(seen) and holds(worst):
         return None, f"not known: readings are missing. As far as was seen, {said}"
     return holds(worst), said
 
@@ -249,7 +250,13 @@ def _in_time(
     if took <= within:
         return True, said, took
     why = "it wasn't looked at for long enough" if end < start + within + SETTLED_SECONDS else ""
-    if holes := [name for name, seen in series.items() if None in (good for _, good in seen)]:
+    holes = [name for name, seen in series.items() if None in (good for _, good in seen)]
+    # Even if all was well in the holes, it can be too late. With the gateway gone, there
+    # always is one: nobody gets an answer, so nobody can say how many were slow.
+    at_best: dict[str, _Seen[bool]] = {
+        name: [(at, good is not False) for at, good in seen] for name, seen in series.items()
+    }
+    if holes and after(at_best) <= within:
         why = f"readings are missing for {', '.join(holes)}"
     if why:
         return None, f"not known: {why}. As far as was seen, {said}", took

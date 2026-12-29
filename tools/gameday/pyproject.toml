@@ -7,6 +7,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
   "chaostoolkit-addons>=0.12.0",
   "chaostoolkit-lib>=1.45.1",
+  "lab-load",
   "lab-slos",
   "pydantic>=2.14",
   "pyyaml>=6.0",
@@ -15,6 +16,7 @@ dependencies = [
 
 [tool.uv.sources]
 # The workspace's own, never packages of those names on PyPI.
+lab-load = { workspace = true }
 lab-slos = { workspace = true }
 repo-checks = { workspace = true }
 

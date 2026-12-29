@@ -355,7 +355,10 @@ def _judge(run: _Run, check: SloCheck | MeasureCheck | RecoveredCheck) -> CheckR
         case RecoveredCheck():
             return checks.recovered(check, *_users(run))
     if not MEASURES[check.measure].query:
-        return checks.counted(check, metrics.count(check.measure, run.clean[0], run.mended_at))
+        # What began just after the repair can still be lost, so up to the end of the time in
+        # which it was good again. Whatever comes later may only be on its way.
+        end = min(run.settled_at + checks.SETTLED_SECONDS, run.seams.clock.time())
+        return checks.counted(check, metrics.count(check.measure, run.clean[0], end))
 
     def read(start: float, end: float) -> Readings:
         return Readings(metrics.measure(check.measure, start, end), start, end)
@@ -414,7 +417,10 @@ def bearable(
         if now < first + LOOK_EVERY:
             return True
         # The last of a few: none may be from this very moment.
-        *_, (_, burn) = metrics.burn(slo, lasting, max(first, now - 2 * LOOK_EVERY), now)
+        burns = metrics.burn(slo, lasting, max(first, now - 2 * LOOK_EVERY), now)
+        if not burns:
+            raise LabError(f"nothing was read of {slo}")
+        _, burn = burns[-1]
         if math.isnan(burn):
             raise LabError("nobody asked for anything, so nothing could go wrong")
     except Exception as error:

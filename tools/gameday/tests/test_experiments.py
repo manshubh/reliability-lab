@@ -8,7 +8,7 @@ import yaml
 
 from lab_gameday.checks import PEAK_WINDOW_SECONDS, SETTLED_SECONDS
 from lab_gameday.files import load, read_names
-from lab_gameday.measures import MEASURES
+from lab_gameday.measures import FRESH_SECONDS, MEASURES
 from lab_gameday.model import Crash, Delay, Experiment, spelled
 
 REPO = Path(__file__).parents[3]
@@ -74,6 +74,6 @@ def test_a_pool_has_as_many_connections_as_the_limits_assume() -> None:
 
 @pytest.mark.parametrize("name", MEASURES)
 def test_a_measure_looks_back_as_far_as_its_query(name: str) -> None:
-    windows = re.findall(r"\[(\d+)s\]", MEASURES[name].query or "")
-    assert [int(window) for window in windows] == ([MEASURES[name].looks_back] if windows else [])
-    assert bool(windows) == bool(MEASURES[name].looks_back)
+    windows = {int(window) for window in re.findall(r"\[(\d+)s\]", MEASURES[name].query or "")}
+    # That one only asks for the last reading.
+    assert windows - {FRESH_SECONDS} == {MEASURES[name].looks_back} - {0}
