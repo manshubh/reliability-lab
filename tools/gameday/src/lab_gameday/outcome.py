@@ -25,14 +25,20 @@ type Kind = Literal[
 
 @dataclass(frozen=True)
 class CheckResult:
-    """Whether one check held."""
+    """Whether one check held.
+
+    `holds` is empty if nobody could say: that is never a pass, and never a failure
+    of the lab. `limit` and `measured` are what a person would say. `value` is the
+    number in `measured`, to compare with other runs, and in the same unit: a share
+    is 87 and not 0.87, a time is in seconds. It is empty if there is no answer, or
+    none that is a number: "not in the 210 s that were looked at" isn't 210.
+    """
 
     id: str
-    # None: it couldn't be read. That is never a pass, and never a failure of the lab.
     holds: bool | None
-    # The limit and what was measured, as a person would say them.
     limit: str
     measured: str
+    value: float | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +62,12 @@ class Outcome:
         """Raise ValueError if these aren't the fields of an outcome."""
         try:
             check = fields["check"]
+            # It has a default for whoever makes a result. In a journal, it can't be left out.
+            if check and "value" not in check:
+                raise KeyError("value")
+            value = check and check["value"]
+            if value is not None and not is_number(value):
+                raise TypeError(f"{value!r} is no number")
             return cls(
                 kind=fields["kind"],
                 ok=fields["ok"],
@@ -64,3 +76,8 @@ class Outcome:
             )
         except (KeyError, TypeError) as error:
             raise ValueError(f"not what a step says: {fields!r} ({error!r})") from None
+
+
+def is_number(it: Any) -> bool:
+    """Whether it can be a time or a count: no NaN, nothing endless, and no True, which is 1."""
+    return type(it) in (int, float) and abs(it) < 1e10

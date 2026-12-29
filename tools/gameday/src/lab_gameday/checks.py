@@ -61,8 +61,10 @@ def peak_burn(check: SloCheck, burns: Readings, broke_at: float) -> CheckResult:
     So `burns` begins 2 minutes after the fault: any sooner, a reading would also
     show what was wrong before. It ends SHOWS_AFTER_SECONDS after the repair.
     """
-    holds, said = _highest(burns, broke_at, lambda burn: burn < check.burn_below, "{:.4g}".format)
-    return CheckResult(check.id, holds, _limit_words(check), said)
+    holds, said, peak = _highest(
+        burns, broke_at, lambda burn: burn < check.burn_below, "{:.4g}".format
+    )
+    return CheckResult(check.id, holds, _limit_words(check), said, peak)
 
 
 def at_worst(check: MeasureCheck, values: Readings, clean: Readings | None = None) -> CheckResult:
@@ -80,20 +82,22 @@ def at_worst(check: MeasureCheck, values: Readings, clean: Readings | None = Non
         if not (normal := mean(before)):
             return unread(check, "it was 0 before the fault, and there is no share of that")
     skipped = (check.start or 0) + MEASURES[check.measure].looks_back
-    holds, said = _highest(
+    holds, said, worst = _highest(
         replace(values, start=values.start + skipped),
         values.start,
         lambda value: _holds(check, value, normal),
         lambda value: _say(check, value),
     )
-    return CheckResult(check.id, holds, _limit_words(check, normal), said)
+    value = None if worst is None else _in_its_unit(check, worst)
+    return CheckResult(check.id, holds, _limit_words(check, normal), said, value)
 
 
 def counted(check: MeasureCheck, value: float) -> CheckResult:
     """A measure that is one number for the whole experiment."""
     if not math.isfinite(value):
         return unread(check, "there is no number for it")
-    return CheckResult(check.id, _holds(check, value), _limit_words(check), _say(check, value))
+    said, shown = _say(check, value), _in_its_unit(check, value)
+    return CheckResult(check.id, _holds(check, value), _limit_words(check), said, shown)
 
 
 def back_within(check: MeasureCheck, values: Readings, clean: Readings) -> CheckResult:
@@ -113,17 +117,17 @@ def back_within(check: MeasureCheck, values: Readings, clean: Readings) -> Check
         normal = max(normal, 1)
     good = [(at, None if value is None else value <= normal) for at, value in _seen(values)]
     within = check.back_within or 0
-    holds, said, _ = _in_time({check.measure: good}, values.start, values.end, within)
+    holds, said, took = _in_time({check.measure: good}, values.start, values.end, within)
     words = f"{_limit_words(check)}, to {_say(check, normal)} or less"
-    return CheckResult(check.id, holds, words, said)
+    return CheckResult(check.id, holds, words, said, _seconds(holds, took))
 
 
 def recovered(
     check: RecoveredCheck, burns: Mapping[str, Readings], bad: Mapping[str, Readings]
 ) -> CheckResult:
     """How soon after the repair the users are served as before: see `recovery`."""
-    holds, said, _ = recovery(check.recovered.within, burns, bad)
-    return CheckResult(check.id, holds, _limit_words(check), said)
+    holds, said, took = recovery(check.recovered.within, burns, bad)
+    return CheckResult(check.id, holds, _limit_words(check), said, _seconds(holds, took))
 
 
 def recovery(
@@ -193,19 +197,20 @@ def _seen(readings: Readings) -> _Seen[float]:
 
 def _highest(
     values: Readings, broke_at: float, holds: Callable[[float], bool], say: Callable[[float], str]
-) -> tuple[bool | None, str]:
+) -> tuple[bool | None, str, float | None]:
+    """Whether the highest value holds, that in words, and the value, if nothing hides a higher."""
     seen = _seen(values)
     known = [(at, value) for at, value in seen if value is not None]
     if not known:
-        return None, "not known: nothing was read"
+        return None, "not known: nothing was read", None
     at, worst = max(known, key=lambda reading: reading[1])
     said = f"{say(worst)} at its worst, {at - broke_at:.0f} s into the fault"
     if all(value == worst for _, value in known):
         said = f"{say(worst)} all the time"
     # What was seen is enough to fail. To hold, all of it must have been seen.
     if len(known) < len(seen) and holds(worst):
-        return None, f"not known: readings are missing. As far as was seen, {said}"
-    return holds(worst), said
+        return None, f"not known: readings are missing. As far as was seen, {said}", None
+    return holds(worst), said, worst
 
 
 def _before(check: MeasureCheck, clean: Readings | None) -> list[float]:
@@ -239,9 +244,11 @@ def _in_time(
         return next(settled, math.inf)
 
     took = after(series)
-    said = f"after {took:.4g} s" if took else "at once"
     if math.isinf(took):
         said = f"not in the {end - start:.0f} s that were looked at"
+    else:
+        # Rounded up, so that one that is just too late doesn't look as if it were in time.
+        said = f"after {math.ceil(took)} s" if took else "at once"
     if len(series) > 1 and took:
         alone = {name: after({name: seen}) for name, seen in series.items()}
         slowest = [name for name, time in alone.items() if time == max(alone.values())]
@@ -261,6 +268,11 @@ def _in_time(
     if why:
         return None, f"not known: {why}. As far as was seen, {said}", took
     return False, said, took
+
+
+def _seconds(holds: bool | None, took: float) -> float | None:
+    """The time that `_in_time` found, if it is known and there was an end to it."""
+    return None if holds is None or math.isinf(took) else round(took, 3)
 
 
 def _holds(check: MeasureCheck, value: float, normal: float | None = None) -> bool:
@@ -289,9 +301,13 @@ def _limit_words(
     return words
 
 
+def _in_its_unit(check: MeasureCheck, value: float) -> float:
+    """The number that goes with the unit: Prometheus says 0.87, and a file 87%."""
+    return value * 100 if MEASURES[check.measure].unit == "share" else value
+
+
 def _say(check: MeasureCheck, value: float) -> str:
     """The value with its unit, such as 0.4 a second or 87%."""
-    unit = MEASURES[check.measure].unit
-    shown = value * (100 if unit == "share" else 1)
+    unit, shown = MEASURES[check.measure].unit, _in_its_unit(check, value)
     # From 10,000 on, .4g writes 1.234e+04.
     return f"{shown:,.0f}{_UNITS[unit]}" if shown >= 1000 else f"{shown:.4g}{_UNITS[unit]}"

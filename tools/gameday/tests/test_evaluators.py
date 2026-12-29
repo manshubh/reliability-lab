@@ -1,8 +1,10 @@
 """When a check holds, when it doesn't, and when nobody can say."""
 
 import math
+import re
 from bisect import bisect_right
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -40,6 +42,15 @@ def read(
     times = [at + 2.0 for at in range(0, 3000, 5) if start <= at + 2 <= end and not without(at + 2)]
     samples = [(at, value(at) if callable(value) else value) for at in times]
     return Readings(samples, start, end)
+
+
+def without_value(result: CheckResult) -> CheckResult:
+    """The result, once its value is the number in what it says."""
+    # "87.5% all the time", "after 102 s". "at once" is a 0, and the rest is no number.
+    number = re.match(r"(?:after )?([\d,.]+)", result.measured)
+    said = float(number[1].replace(",", "")) if number else None
+    assert result.value == pytest.approx(0 if result.measured == "at once" else said)
+    return replace(result, value=None)
 
 
 def between(first: float, last: float) -> Callable[[float], bool]:
@@ -119,7 +130,7 @@ A_HOLE = "not known: readings are missing. As far as was seen, "
 )
 def test_the_peak_burn(burns: Readings, holds: bool | None, said: str) -> None:
     result = peak_burn(BELOW_1, burns, BROKE)
-    assert result == CheckResult("browse-latency", holds, "below 1", said)
+    assert without_value(result) == CheckResult("browse-latency", holds, "below 1", said)
 
 
 @pytest.mark.parametrize(
@@ -177,7 +188,7 @@ def test_a_measure_while_the_fault_is_on(
     said: str,
 ) -> None:
     result = at_worst(check, read(values, BROKE, MENDED), read(6, *CLEAN))
-    assert result == CheckResult("check", holds, limit, said)
+    assert without_value(result) == CheckResult("check", holds, limit, said)
 
 
 TOO_LITTLE = "not known: too little was read before the fault to say what is normal"
@@ -222,7 +233,7 @@ READY = measure("seconds-until-ready", below="30s")
 def test_a_number_that_is_counted_once(
     check: MeasureCheck, value: float, holds: bool | None, limit: str, said: str
 ) -> None:
-    assert counted(check, value) == CheckResult("check", holds, limit, said)
+    assert without_value(counted(check, value)) == CheckResult("check", holds, limit, said)
 
 
 BACKLOG = measure("orders-pending", back_within="3m")
@@ -263,7 +274,8 @@ UNREAD = "not known: readings are missing for orders-pending. As far as was seen
 )
 def test_back_to_normal(values: Readings, holds: bool | None, said: str) -> None:
     result = back_within(BACKLOG, values, read(3, *CLEAN))
-    assert result == CheckResult("check", holds, "back within 180 s, to 3 or less", said)
+    words = "back within 180 s, to 3 or less"
+    assert without_value(result) == CheckResult("check", holds, words, said)
 
 
 def test_in_time_to_the_second() -> None:
@@ -273,6 +285,10 @@ def test_in_time_to_the_second() -> None:
 
     assert (back_at(1362).holds, back_at(1362).measured) == (True, "after 180 s")
     assert (back_at(1367).holds, back_at(1367).measured) == (False, "after 185 s")
+    # 180.2 s is too late, and "after 180 s" would look as if it weren't.
+    values = read(until(1362, 40, 3), 1181.8, 1500)
+    late = back_within(BACKLOG, values, read(3, *CLEAN))
+    assert (late.holds, late.measured, late.value) == (False, "after 181 s", 180.2)
 
 
 @pytest.mark.parametrize(
@@ -354,7 +370,7 @@ def test_the_recovery(
     browse: Callable[[float], bool], view: Callable[[float], bool], holds: bool, said: str
 ) -> None:
     result = recovered(WITHIN_90, *users(browse, view))
-    assert result == CheckResult("recovery", holds, "within 90 s", said)
+    assert without_value(result) == CheckResult("recovery", holds, "within 90 s", said)
 
 
 def test_a_recovery_that_is_too_late_whatever_nobody_saw() -> None:
@@ -367,7 +383,7 @@ def test_a_recovery_that_is_too_late_whatever_nobody_saw() -> None:
 
     assert late(until=20).holds is True
     result = late(until=110)
-    assert result.holds is False
+    assert (result.holds, result.value) == (False, 142)
     assert result.measured == f"after 142 s (the last: {BROWSE})"
 
 
