@@ -191,8 +191,13 @@ class Fakes:
 
     # Evidence
 
+    def begin(self, folder: Path) -> str:
+        self._asked("begin")
+        return f"noted what the cluster looks like in {folder.name}"
+
     def keep(self, folder: Path, start: float, end: float) -> str:
         self._asked("keep")
+        (folder / "alerts.json").write_text("[]")
         return f"kept {end - start:g} s in {folder.name}"
 
 

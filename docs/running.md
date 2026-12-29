@@ -159,7 +159,8 @@ Prometheus's data goes with its pod. And next month, you may have a question tha
 To ask it something, open it in a Prometheus of its own, which needs no lab:
 
 ```sh
-make open-baseline RUN=evidence/<run>
+make open-baseline RUN=evidence/<run>                # a baseline run
+make open-baseline RUN=evidence/<run>/<experiment>   # an experiment of a game day
 ```
 
 It prints a link that shows the time of the run. If you go there yourself, choose that time in the graph: "now" is empty. Ctrl-C ends it.

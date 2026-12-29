@@ -85,6 +85,15 @@ def test_every_sample_since_then_is_kept_as_it_was(prometheus: Prometheus, tmp_p
     assert [path.name for path in tmp_path.iterdir()] == [file.name]
 
 
+def test_only_the_samples_up_to_an_end_are_kept(prometheus: Prometheus, tmp_path: Path) -> None:
+    file = tmp_path / "metrics.jsonl.gz"
+    save(prometheus, file, SINCE, until=TIMES[2])
+    # The one at the end is in, and the two after it are not.
+    assert read(file)[json.dumps(KEPT[0]["metric"], sort_keys=True)] == KEPT[0]["values"][:3]
+    with opened(file) as again:
+        assert (again.first, again.last) == (TIMES[0], TIMES[2])
+
+
 def test_only_this_machine_can_reach_it(prometheus: Prometheus) -> None:
     assert prometheus.address.startswith("127.0.0.1:")
 
@@ -116,8 +125,8 @@ def test_a_name_without_a_sample_is_not_enough(tmp_path: Path) -> None:
             # k6's names are still there, from a run that is long over.
             return ["up"]
 
-        def series(self, selector: str, since: float) -> list[dict[str, Any]]:
-            return [] if 'job="k6"' in selector else [series("up", ["1"], of=selector)]
+        def at(self, query: str, time: float) -> list[dict[str, Any]]:
+            return [] if 'job="k6"' in query else [series("up", ["1"], of=query)]
 
     with pytest.raises(LoadError, match="nothing about k6"):
         save(AfterAnotherRun("127.0.0.1:9090"), tmp_path / "metrics.jsonl.gz", SINCE)
@@ -129,8 +138,8 @@ def test_a_run_that_is_stopped_leaves_no_half_a_file(tmp_path: Path) -> None:
         def names(self, selector: str, since: float) -> list[str]:
             return ["up", "down"]
 
-        def series(self, selector: str, since: float) -> list[dict[str, Any]]:
-            if "down" in selector:
+        def at(self, query: str, time: float) -> list[dict[str, Any]]:
+            if "down" in query:
                 raise KeyboardInterrupt
             return [series("up", ["1"])]
 

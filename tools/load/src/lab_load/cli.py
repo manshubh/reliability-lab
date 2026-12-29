@@ -36,7 +36,9 @@ def main(argv: list[str] | None = None) -> int:
         "whatever else goes wrong fails it in any case",
     )
     show = commands.add_parser("open", help="run a Prometheus that has what one kept from a run")
-    show.add_argument("directory", metavar="DIR", type=Path, help="where that run's files are")
+    show.add_argument(
+        "directory", metavar="DIR", type=Path, help="a baseline run's folder, or an experiment's"
+    )
     kept = commands.add_parser("judge", help="judge kept runs again, and print a row for each")
     kept.add_argument(
         "runs", metavar="RUN", type=Path, nargs="+", help="a run's folder, with baseline/ in it"
@@ -209,17 +211,24 @@ def judge_again(runs: list[Path], slos: list[Slo]) -> None:
 
 
 def show_recording(directory: Path) -> None:
-    run = again.kept(directory)
-    # Prometheus shows the last hour, in which nothing happened. This is the run.
-    shown = {
-        "g0.expr": "slo:bad_ratio:rate2m",
-        "g0.tab": "graph",
-        "g0.range_input": f"{run.ended - run.prepared:.0f}s",
-        "g0.end_input": f"{datetime.fromtimestamp(run.ended, UTC):%Y-%m-%d %H:%M:%S}",
-    }
-    with recording.opened(directory / recording.FILE) as prometheus:
+    # A baseline run's is one folder further down than an experiment's.
+    baseline = directory / "baseline"
+    run = again.kept(baseline) if baseline.is_dir() else None
+    file = (baseline if run else directory) / recording.FILE
+    if not file.is_file():
+        raise lab.LoadError(f"there is no recording ({recording.FILE}) in {directory}")
+    with recording.opened(file) as prometheus:
+        # A baseline's goes on after its traffic, as the last orders are waited for.
+        first, last = (run.prepared, run.ended) if run else (prometheus.first, prometheus.last)
+        # Prometheus shows the last hour, in which nothing happened. This is the run.
+        shown = {
+            "g0.expr": "slo:bad_ratio:rate2m",
+            "g0.tab": "graph",
+            "g0.range_input": f"{last - first:.0f}s",
+            "g0.end_input": f"{datetime.fromtimestamp(last, UTC):%Y-%m-%d %H:%M:%S}",
+        }
         print(
-            f"The run from {_utc(run.started)} to {_utc(run.ended)}, until Ctrl-C:\n"
+            f"From {_utc(first)} to {_utc(last)}, until Ctrl-C:\n"
             f"http://{prometheus.address}/query?{urllib.parse.urlencode(shown)}",
             flush=True,
         )

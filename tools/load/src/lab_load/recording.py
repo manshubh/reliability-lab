@@ -43,29 +43,44 @@ SOURCES = {
 # look back further than over two readings that failed.
 AFTERLIFE_SECONDS = 15
 
+_DAY_SECONDS = 86_400
 
-def save(prometheus: Prometheus, file: Path, since: float) -> str:
-    """Write every sample since then into file, or no file at all. Return how much it was."""
+
+@contextmanager
+def whole(file: Path) -> Iterator[Path]:
+    """Where to write a file that is there only once all of it is, or not at all."""
     unfinished = file.with_name(f"{file.name}.unfinished")
     try:
-        with gzip.open(unfinished, "wt", encoding="utf-8") as lines:
-            size = _write(prometheus, lines, since)
+        yield unfinished
         unfinished.rename(file)
-    except OSError as error:
-        raise LoadError(f"The recording can't be written: {error}.") from None
     finally:
         unfinished.unlink(missing_ok=True)
+
+
+def save(prometheus: Prometheus, file: Path, since: float, until: float | None = None) -> str:
+    """Write every sample between the two into file, or no file at all. Return how much it was.
+
+    Without `until`, that is everything up to now, as no run is longer than a day.
+    """
+    until = since + _DAY_SECONDS if until is None else until
+    try:
+        with whole(file) as unfinished, gzip.open(unfinished, "wt", encoding="utf-8") as lines:
+            size = _write(prometheus, lines, since, until)
+    except OSError as error:
+        raise LoadError(f"The recording can't be written: {error}.") from None
     return f"{size}, {file.stat().st_size / 1e6:.1f} MB"
 
 
-def _write(prometheus: Prometheus, lines: TextIO, since: float) -> str:
+def _write(prometheus: Prometheus, lines: TextIO, since: float, until: float) -> str:
+    stretch = f"[{round((until - since) * 1000)}ms]"
     written: set[str] = set()
     samples = 0
     for source, matcher in SOURCES.items():
         before = len(written)
         # One name at a time: a run of 30 minutes has some two million samples.
         for name in prometheus.names(f"{{{matcher}}}", since):
-            for series in prometheus.series(f"{{__name__={json.dumps(name)},{matcher}}}", since):
+            selector = f"{{__name__={json.dumps(name)},{matcher}}}"
+            for series in prometheus.at(f"{selector}{stretch}", until):
                 # An alert about the app, say, belongs to two of the sources.
                 labels = json.dumps(series["metric"], sort_keys=True)
                 if labels not in written:
@@ -83,6 +98,11 @@ class Recorded(Prometheus):
 
     _now = 0.0
 
+    def __init__(self, address: str, first: float, last: float) -> None:
+        super().__init__(address)
+        # When its first and its last sample were taken.
+        self.first, self.last = first, last
+
     def latest(self, query: str) -> list[float]:
         return [float(series["value"][1]) for series in self.at(query, self._now)]
 
@@ -96,11 +116,11 @@ class Recorded(Prometheus):
 
 
 @contextmanager
-def opened(file: Path) -> Iterator[Prometheus]:
+def opened(file: Path) -> Iterator[Recorded]:
     """Run a Prometheus that has this recording, and nothing else, on a free port."""
     with TemporaryDirectory(prefix="recording-") as name:
         folder = Path(name)
-        _to_blocks(file, folder / "data", folder / "promtool.log")
+        first, last = _to_blocks(file, folder / "data", folder / "promtool.log")
         # It scrapes nothing and has no rules, but it wants the file.
         (folder / "prometheus.yml").touch()
         command = [
@@ -115,14 +135,15 @@ def opened(file: Path) -> Iterator[Prometheus]:
         with log.open("w") as output:
             process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
         try:
-            yield Recorded(_address(process, log))
+            yield Recorded(_address(process, log), first, last)
         finally:
             process.kill()
             process.wait()
 
 
-def _to_blocks(file: Path, data: Path, log: Path) -> None:
-    """Have promtool make Prometheus's own files of a recording."""
+def _to_blocks(file: Path, data: Path, log: Path) -> tuple[float, float]:
+    """Have promtool make Prometheus's own files of a recording. Return its first and last time."""
+    first, last = float("inf"), float("-inf")
     command = ["promtool", "tsdb", "create-blocks-from", "openmetrics", "/dev/stdin", str(data)]
     try:
         with (
@@ -140,15 +161,19 @@ def _to_blocks(file: Path, data: Path, log: Path) -> None:
             # If promtool gives up early, its exit code and its log say so.
             with suppress(BrokenPipeError):
                 for line in lines:
-                    promtool.stdin.writelines(_openmetrics(json.loads(line)))
+                    series = json.loads(line)
+                    first = min(first, series["values"][0][0])
+                    last = max(last, series["values"][-1][0])
+                    promtool.stdin.writelines(_openmetrics(series))
                 # Without this line, promtool takes nothing: half a file is refused.
                 promtool.stdin.write("# EOF\n")
                 promtool.stdin.close()
-    except (OSError, EOFError, zlib.error, ValueError, KeyError) as error:
+    except (OSError, EOFError, zlib.error, ValueError, LookupError) as error:
         raise LoadError(f"{file} isn't a whole recording: {error}") from None
     if promtool.returncode != 0 or not any(data.iterdir()):
         said = log.read_text().strip()
         raise LoadError(f"promtool can't use {file}: {said or 'it has no samples'}")
+    return first, last
 
 
 def _openmetrics(series: Mapping[str, Any]) -> Iterator[str]:

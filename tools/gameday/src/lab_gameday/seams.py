@@ -160,12 +160,15 @@ class Lab(Protocol):
 class Evidence(Protocol):
     """Keep what the lab knows about a stretch of time.
 
-    `keep` writes the metrics, logs, events and alerts between `start` and `end`
-    into `folder`, under the same names for every experiment, and raises if any
-    is missing. No step calls it: it takes a while, so the runner does it during
-    the next experiment's clean minutes.
+    `begin` notes what can't be asked for later: what the cluster looks like
+    before anything is done to it. `keep` writes the metrics, logs, events and
+    alerts between `start` and `end` into the same `folder`, and the cluster as it
+    is by then, under the same names for every experiment. It raises if any is
+    missing, once it has kept the rest. No step calls them: `keep` takes a while,
+    so the runner does it during the next experiment's clean minutes.
     """
 
+    def begin(self, folder: Path) -> str: ...
     def keep(self, folder: Path, start: float, end: float) -> str: ...
 
 

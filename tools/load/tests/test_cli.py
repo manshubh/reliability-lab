@@ -595,11 +595,12 @@ def test_ctrl_c_after_the_verdict_does_not_deny_it(
 
 
 def recorded_in(directory: Path) -> str:
-    """Puts a run and its recording there, and returns the directory as an argument."""
-    (directory / "k6.json").write_text(json.dumps(RECORDED))
+    """Puts a recording there that goes on after RECORDED's traffic, and returns the directory."""
     metric = {"__name__": "up", "namespace": "app"}
+    values = [[RECORDED["startedAt"], "1"], [RECORDED["endedAt"] + 60, "1"]]
+    directory.mkdir()
     with gzip.open(directory / "metrics.jsonl.gz", "wt") as file:
-        file.write(json.dumps({"metric": metric, "values": [[RECORDED["startedAt"], "1"]]}))
+        file.write(json.dumps({"metric": metric, "values": values}))
     return str(directory)
 
 
@@ -607,8 +608,28 @@ def opened_at(said: str) -> Prometheus:
     return Prometheus(said.split("http://")[1].split("/")[0])
 
 
+@pytest.mark.parametrize(
+    ("kind", "span", "shown"),
+    [
+        (
+            "baseline",
+            "13:59:53+00:00 to 2026-12-24T14:01:05",
+            "71s&g0.end_input=2026-12-24+14%3A01",
+        ),
+        (
+            "e01-crash",
+            "14:00:03+00:00 to 2026-12-24T14:02:05",
+            "121s&g0.end_input=2026-12-24+14%3A02",
+        ),
+    ],
+)
 def test_a_recording_is_open_until_ctrl_c(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    kind: str,
+    span: str,
+    shown: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     said = []
 
@@ -619,17 +640,23 @@ def test_a_recording_is_open_until_ctrl_c(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(signal, "pause", look)
-    assert main(["open", recorded_in(tmp_path)]) == 0
-    assert "The run from 2026-12-24T14:00:03+00:00 to 2026-12-24T14:01:05+00:00" in said[0]
-    assert "&g0.range_input=71s&g0.end_input=2026-12-24+14%3A01%3A05\n" in said[0]
+    recording = recorded_in(tmp_path / kind)
+    if kind == "baseline":
+        # It has k6's summary beside it. Whoever opens it names the run.
+        (tmp_path / kind / "k6.json").write_text(json.dumps(RECORDED))
+        recording = str(tmp_path)
+    assert main(["open", recording]) == 0
+    assert span in said[0]
+    assert f"&g0.range_input={shown}%3A05\n" in said[0]
 
 
 def test_a_closed_terminal_leaves_no_prometheus_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(signal, "pause", lambda: os.kill(os.getpid(), signal.SIGHUP))
+    recording = recorded_in(tmp_path / "run")
     with pytest.raises(SystemExit, match="stopped before the end"):
-        main(["open", recorded_in(tmp_path)])
+        main(["open", recording])
     with pytest.raises(lab.LoadError, match="doesn't answer"):
         opened_at(capsys.readouterr().out).check()
 
@@ -638,7 +665,10 @@ def test_a_folder_without_a_run_or_a_recording_cannot_be_opened(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["open", str(tmp_path)]) == 1
+    assert "there is no recording (metrics.jsonl.gz) in" in capsys.readouterr().err
+    (tmp_path / "baseline").mkdir()
+    assert main(["open", str(tmp_path)]) == 1
     assert "there is no run in" in capsys.readouterr().err
-    (tmp_path / "k6.json").write_text(json.dumps(RECORDED))
+    (tmp_path / "baseline" / "k6.json").write_text(json.dumps(RECORDED))
     assert main(["open", str(tmp_path)]) == 1
     assert "has no recording (metrics.jsonl.gz)" in capsys.readouterr().err
