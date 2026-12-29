@@ -22,14 +22,19 @@ _DAY_SECONDS = 86_400
 
 
 class Prometheus:
-    def __init__(self, address: str) -> None:
+    def __init__(self, address: str, time_limit: float = 10) -> None:
+        """`time_limit` is how long to wait, in seconds, whenever Prometheus says nothing."""
         self.address = address
+        self.time_limit = time_limit
 
     def check(self) -> None:
         """Stop, with the fix, unless it answers now, and its clock shows the time it is here."""
         before = time.time()
-        _, answer = self._ask("time()")
-        there = float(answer)
+        try:
+            _, answer = self._ask("time()")
+            there = float(answer)
+        except TypeError, ValueError:
+            raise LoadError("Prometheus answers, but doesn't say what time it is.") from None
         if not before - CLOCKS_APART_SECONDS < there < time.time() + CLOCKS_APART_SECONDS:
             raise LoadError(
                 f"Prometheus's clock is {there - before:+.1f} s from this machine's, so its "
@@ -80,7 +85,7 @@ class Prometheus:
     def _get(self, what: str, parameters: Mapping[str, str]) -> Any:
         path = f"/api/v1/{what}?{urllib.parse.urlencode(parameters)}"
         # Not urllib.request, which would ask a proxy if one is set up.
-        connection = http.client.HTTPConnection(self.address, timeout=10)
+        connection = http.client.HTTPConnection(self.address, timeout=self.time_limit)
         try:
             connection.request("GET", path)
             response = connection.getresponse()
@@ -97,4 +102,10 @@ class Prometheus:
                 f"Prometheus answers {response.status} on {self.address}: "
                 f"{body.decode(errors='replace')[:200]}"
             )
-        return json.loads(body)["data"]
+        try:
+            return json.loads(body)["data"]
+        except ValueError, LookupError, TypeError:
+            raise LoadError(
+                f"Prometheus's answer on {self.address} can't be read: "
+                f"{body.decode(errors='replace')[:200]!r}"
+            ) from None

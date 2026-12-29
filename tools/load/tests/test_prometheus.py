@@ -18,6 +18,8 @@ from lab_load.prometheus import Prometheus
 class Api(BaseHTTPRequestHandler):
     status = 200
     result: object = []
+    # What comes instead of an answer.
+    instead = b""
     asked: ClassVar[dict[str, list[str]]] = {}
 
     def do_GET(self) -> None:
@@ -29,7 +31,7 @@ class Api(BaseHTTPRequestHandler):
         }
         self.send_response(self.status)
         self.end_headers()
-        self.wfile.write(json.dumps({"data": answers[url.path]}).encode())
+        self.wfile.write(self.instead or json.dumps({"data": answers[url.path]}).encode())
 
     def log_message(self, *_: object) -> None:
         pass
@@ -46,6 +48,15 @@ def prometheus() -> Iterator[Prometheus]:
 def test_a_prometheus_that_answers(prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Api, "result", [time.time(), str(time.time())])
     prometheus.check()
+
+
+@pytest.mark.parametrize("result", [[], [0], [0, None], [0, "now"]])
+def test_an_answer_without_the_time(
+    prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch, result: list[object]
+) -> None:
+    monkeypatch.setattr(Api, "result", result)
+    with pytest.raises(LoadError, match="doesn't say what time it is"):
+        prometheus.check()
 
 
 @pytest.mark.parametrize(("apart", "said"), [(-7, "-7.0 s"), (7, r"\+7.0 s")])
@@ -88,6 +99,15 @@ def test_an_answer_that_is_an_error(
 ) -> None:
     monkeypatch.setattr(Api, "status", 503)
     with pytest.raises(LoadError, match="answers 503"):
+        prometheus.latest("up")
+
+
+@pytest.mark.parametrize("instead", [b"<html>", b'{"data": {"res', b'{"status": "error"}', b"[]"])
+def test_an_answer_that_is_something_else(
+    prometheus: Prometheus, monkeypatch: pytest.MonkeyPatch, instead: bytes
+) -> None:
+    monkeypatch.setattr(Api, "instead", instead)
+    with pytest.raises(LoadError, match="can't be read"):
         prometheus.latest("up")
 
 

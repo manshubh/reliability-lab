@@ -1,4 +1,4 @@
-"""Run k6, up to the end or not at all."""
+"""Run k6, up to the end or not at all. In traffic.py, it runs until somebody stops it."""
 
 import json
 import os
@@ -10,6 +10,10 @@ from contextlib import suppress
 from pathlib import Path
 
 from lab_load.lab import LoadError
+
+# What k6 leaves in a run's folder.
+SUMMARY = "k6.json"
+LOG = "k6.log"
 
 
 def run(
@@ -25,30 +29,7 @@ def run(
     A k6 that didn't get to the end is an error, though it writes a summary
     even then.
     """
-    summary, log = directory / "k6.json", directory / "k6.log"
-    # An earlier run's, when LAB_RUN_ID names the same folder again. Its
-    # summary must not be taken for this one's, and k6 would add to its log.
-    summary.unlink(missing_ok=True)
-    log.unlink(missing_ok=True)
-    command = ["k6", "run", f"--log-output=file={log}", "--out=opentelemetry"]
-    # The progress bars are for a person: in a log, they are four lines a second.
-    if not sys.stdout.isatty():
-        command.append("--quiet")
-    settings = {
-        "GATEWAY": gateway,
-        "MINUTES": minutes,
-        "LIMITS_MS": json.dumps(limits_ms),
-        "SUMMARY": summary,
-    }
-    for name, value in settings.items():
-        command.append(f"--env={name}={value}")
-    _keep_awake()
-    try:
-        process = subprocess.Popen(
-            [*command, str(script)], env=os.environ | _to_prometheus(prometheus)
-        )
-    except FileNotFoundError:
-        raise LoadError("k6 isn't on PATH. Run this through 'make baseline'.") from None
+    process = start(script, gateway, prometheus, limits_ms, minutes, directory)
     try:
         code = process.wait()
     finally:
@@ -57,9 +38,52 @@ def run(
         process.kill()
         process.wait()
     # A k6 that couldn't write its summary logs an error, and still exits with 0.
+    summary = directory / SUMMARY
     if code != 0 or not summary.is_file():
-        raise LoadError(f"k6 left no result: {_last_error(log) or f'exit code {code}'}")
+        raise LoadError(f"k6 left no result: {last_error(directory) or f'exit code {code}'}")
     return summary
+
+
+def start(
+    script: Path,
+    gateway: str,
+    prometheus: str,
+    limits_ms: Mapping[str, int],
+    minutes: int,
+    directory: Path,
+    *,
+    background: bool = False,
+) -> subprocess.Popen[bytes]:
+    """Start k6, and leave its end to the caller.
+
+    In the background, it prints nothing, and a Ctrl-C in the terminal doesn't
+    reach it, as that goes to the process group of the command.
+    """
+    # An earlier run's, when LAB_RUN_ID names the same folder again. Its
+    # summary must not be taken for this one's, and k6 would add to its log.
+    for name in (SUMMARY, LOG):
+        (directory / name).unlink(missing_ok=True)
+    command = ["k6", "run", f"--log-output=file={directory / LOG}", "--out=opentelemetry"]
+    # The progress bars are for a person: in a log, they are four lines a second.
+    if background or not sys.stdout.isatty():
+        command.append("--quiet")
+    settings = {
+        "GATEWAY": gateway,
+        "MINUTES": minutes,
+        "LIMITS_MS": json.dumps(limits_ms),
+        "SUMMARY": directory / SUMMARY,
+    }
+    for name, value in settings.items():
+        command.append(f"--env={name}={value}")
+    _keep_awake()
+    try:
+        return subprocess.Popen(
+            [*command, str(script)],
+            env=os.environ | _to_prometheus(prometheus),
+            process_group=0 if background else None,
+        )
+    except FileNotFoundError:
+        raise LoadError("k6 isn't on PATH. Run this through 'make baseline'.") from None
 
 
 def _keep_awake() -> None:
@@ -74,8 +98,10 @@ def _keep_awake() -> None:
     Linux has no such command, and needs none. A closed lid still sends the Mac
     to sleep, so results.py looks at how long the run took.
     """
+    command = ["caffeinate", "-d", "-i", "-s", "-w", str(os.getpid())]
     with suppress(FileNotFoundError):
-        subprocess.Popen(["caffeinate", "-d", "-i", "-s", "-w", str(os.getpid())])
+        # A group of its own: a Ctrl-C that this process survives must not end it.
+        subprocess.Popen(command, process_group=0)
 
 
 def _to_prometheus(address: str) -> dict[str, str]:
@@ -91,8 +117,9 @@ def _to_prometheus(address: str) -> dict[str, str]:
     }
 
 
-def _last_error(log: Path) -> str | None:
+def last_error(directory: Path) -> str | None:
     """The message of the log's last error, from a line like: level=error msg="..."."""
+    log = directory / LOG
     text = log.read_text() if log.is_file() else ""
     errors = re.findall(r'level=error msg="((?:[^"\\]|\\.)*)"', text)
     return errors[-1].replace('\\"', '"') if errors else None
