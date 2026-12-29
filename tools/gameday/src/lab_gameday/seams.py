@@ -33,6 +33,10 @@ class LabError(Exception):
 class Faults(Protocol):
     """Break the lab, and put it back.
 
+    `get_ready` comes first, in a lab that is whole: it makes what the others need
+    to look with, and breaks nothing. A probe has to be there before the fault, or
+    the fault doesn't reach it.
+
     `apply` starts the fault and returns once that is done, not when its time is
     over: nothing here waits for the end, the run calls `remove`. A crash is
     applied once for each kill, and `turn` counts them from 0, so that the pods
@@ -51,6 +55,7 @@ class Faults(Protocol):
     users see it.
     """
 
+    def get_ready(self, fault: Fault) -> str: ...
     def apply(self, fault: Fault, turn: int) -> str: ...
     def took_effect(self, fault: Fault, turn: int) -> str: ...
     def still_on(self, fault: Fault) -> str: ...

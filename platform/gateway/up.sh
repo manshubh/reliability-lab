@@ -70,6 +70,9 @@ wait_for_traefik_scrape() {
   local pods
   pods=$(kubectl --context "$CONTEXT" --namespace gateway get pods \
     --selector app.kubernetes.io/name=traefik --output name | wc -l | tr -d ' ')
+  # Helm compares with its last release, not with the lab, so it doesn't notice.
+  [ "$pods" -gt 0 ] ||
+    die "no pod of the gateway is there. If a game day was killed while it was away, 'make sweep' brings it back."
   wait_for_scrape gateway/traefik "$pods" platform/gateway/podmonitor.yaml
 }
 

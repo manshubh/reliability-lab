@@ -1,0 +1,182 @@
+# The throwaway pod that a game day asks whether its fault is on, and later
+# whether it is gone: the first one for a delay, the second for a partition.
+# Chaos Mesh's own status says that it has set its rules, not that any packet
+# was ever late or lost.
+#
+# tools/gameday (faults.py) makes the one it needs, minutes before the fault:
+# Chaos Mesh writes down the pods it hits when the fault starts, and this one has
+# to be among them, with a connection that is open already. Neither has an image
+# here. The one that the lab runs is written in then, so there is no second pin.
+#
+# Each prints a line for every question: "open 0.4" for one on the connection
+# that was opened at the start, "new 0.9" for one on a connection of its own, in
+# milliseconds, or "none" for no answer.
+#
+# `make sweep` removes a pod that was left behind. Until then it does no harm, and
+# after an hour, far longer than any experiment, it ends by itself.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gameday-probe
+  namespace: app
+  labels:
+    # The faults are aimed at this name, too.
+    app.kubernetes.io/name: gameday-probe
+    app.kubernetes.io/part-of: gameday
+spec:
+  activeDeadlineSeconds: 3600
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 1
+  # Only the database's nodes have its image.
+  affinity:
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              cnpg.io/cluster: orders-db
+  securityContext:
+    runAsNonRoot: true
+    # The image's own user, postgres.
+    runAsUser: 26
+    runAsGroup: 26
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    # With the database's image, which has psql.
+    - name: probe
+      # The app's own way to the database: its Service, its user, and TLS. So a
+      # question is a real query, with everything that the delay can slow down.
+      # Without an answer, psql waits and prints nothing.
+      command:
+        - bash
+        - -c
+        - |
+          printf '\\timing on\nselect 1 \\watch 0.2\n' | psql --no-psqlrc --quiet |
+            sed --unbuffered --quiet 's/^Time: \([0-9.]*\) ms.*/open \1/p'
+      env:
+        - name: PGHOST
+          value: orders-db-rw
+        - name: PGDATABASE
+          value: orders
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: orders-db-app
+              key: username
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: orders-db-app
+              key: password
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /etc/orders-db-ca/ca.crt
+      volumeMounts:
+        - name: ca
+          mountPath: /etc/orders-db-ca
+          readOnly: true
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+  volumes:
+    - name: ca
+      secret:
+        secretName: orders-db-ca
+        items:
+          - key: ca.crt
+            path: ca.crt
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gameday-probe
+  namespace: app
+  labels:
+    app.kubernetes.io/name: gameday-probe
+    app.kubernetes.io/part-of: gameday
+spec:
+  activeDeadlineSeconds: 3600
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    # With the alert sink's image, which has Python.
+    - name: probe
+      # Asks through the Service, as the app does: a rule that only knows the
+      # pods' own addresses can miss what goes to the Service's.
+      command:
+        - python3
+        - -u
+        - -c
+        - |
+          import socket, sys, time
+
+          def connect():
+              return socket.create_connection((server, 8080), timeout=0.5)
+
+          def ask(connection):
+              connection.sendall(b"GET /readyz HTTP/1.1\r\nHost: probe\r\n\r\n")
+
+          def hear(connection):
+              if not connection.recv(4096):
+                  raise ConnectionError("closed")
+
+          def report(kind, start, answered):
+              print(kind, f"{(time.monotonic() - start) * 1000:.1f}" if answered else "none")
+
+          server = socket.gethostbyname(sys.argv[1])
+          opened, asked = None, False
+          while True:
+              start = time.monotonic()
+              try:
+                  if not opened:
+                      opened, asked = connect(), False
+                  # A question without an answer isn't asked again: the late answer
+                  # would pass for the next one's.
+                  if not asked:
+                      ask(opened)
+                      asked = True
+                  hear(opened)
+                  asked = False
+                  report("open", start, True)
+              except OSError as error:
+                  if not isinstance(error, TimeoutError):
+                      opened = None
+                  report("open", start, False)
+              start = time.monotonic()
+              try:
+                  with connect() as new:
+                      ask(new)
+                      hear(new)
+                  report("new", start, True)
+              except OSError:
+                  report("new", start, False)
+              time.sleep(0.2)
+      # Written in with the image: the service to ask.
+      args: []
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]

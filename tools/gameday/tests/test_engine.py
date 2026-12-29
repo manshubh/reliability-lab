@@ -56,10 +56,12 @@ def test_a_wrong_run_is_refused_before_it_starts() -> None:
         engine.run(elsewhere)
 
 
-def test_the_journal_does_not_name_this_machine() -> None:
+def test_the_journal_does_not_name_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Not its real name: a Mac can be called "Mac", and that is in "Mach-O", too.
+    monkeypatch.setattr(platform, "node", lambda: "somebodys-laptop")
     journal = Fakes().play(translate(EXPERIMENT))
     assert "node" not in journal
-    assert platform.node() not in json.dumps(journal)
+    assert "somebodys-laptop" not in json.dumps(journal)
 
 
 def test_a_run_is_left_as_it_was() -> None:
@@ -71,4 +73,4 @@ def test_a_run_is_left_as_it_was() -> None:
 
 def test_steps_outside_a_run_say_so() -> None:
     with pytest.raises(RuntimeError, match="only work inside at_work"):
-        steps.look(time_limit=1)
+        steps.look(fault={}, time_limit=1)

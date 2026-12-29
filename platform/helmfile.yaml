@@ -29,8 +29,15 @@ helmDefaults:
     - CustomResourceDefinition
   # A chart's notes are written for people installing it by hand; the
   # Traefik chart's tell you to apply other Gateway API CRDs than ours.
+  #
+  # --force-conflicts: whoever changes a field on the running lab owns it from
+  # then on, even once the old value is back. A game day changes the gateway's
+  # replicas that way. A new number in the values would then end the upgrade
+  # with a conflict. The files are the desired state, so Helm takes the field
+  # back, as apply_files in platform/cluster/common.sh does.
   syncArgs:
     - --hide-notes
+    - --force-conflicts
 
 releases:
   # The gateway: Traefik as the Gateway API implementation.

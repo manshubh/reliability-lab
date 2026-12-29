@@ -205,8 +205,8 @@ NODE
 
 # Every Deployment: its namespace, its name, whether all of its pods are the ones
 # that it wants now ("whole" or "rolling"), and the patch that undoes what a game
-# day has changed, if there is one. The patch is one line, without a tab in it.
-# Every lab has Deployments.
+# day has changed, if there is one. The patch is one line, without a tab in it
+# (tools/gameday/src/lab_gameday/deployments.py). Every lab has Deployments.
 deployments() {
   local all
   all=$(k get deployments --all-namespaces --output jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.metadata.generation}{"\t"}{.status.observedGeneration}{"\t"}{.spec.replicas}{"\t"}{.status.updatedReplicas}{"\t"}{.status.replicas}{"\t"}{.metadata.annotations.gameday/undo}{"\n"}{end}') || return 1

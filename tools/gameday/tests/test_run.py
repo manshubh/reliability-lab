@@ -78,6 +78,11 @@ def test_the_pods_take_turns_every_30_seconds(fakes: Fakes) -> None:
     assert fakes.called("remove")[0] - first == 180
 
 
+def test_the_first_step_says_all_that_it_saw_in_one_sentence(fakes: Fakes) -> None:
+    said = "nothing was left over. Everything answers; ready to look"
+    assert words(fakes.play(translate(OUTAGE)), "look") == said
+
+
 def test_a_variant_is_set_first_and_undone_last(fakes: Fakes) -> None:
     off = Variant.model_validate(
         {"id": "breaker-off", "set": {"worker": {"BREAKER": "off"}}, "expect_failing": ["x"]}

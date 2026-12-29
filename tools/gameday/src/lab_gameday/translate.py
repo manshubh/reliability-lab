@@ -71,6 +71,7 @@ def translate(experiment: Experiment, variant: str | None = None) -> Json:
         "module": "chaosaddons.controls.safeguards",
         "arguments": {"probes": [_abort(abort) for abort in experiment.abort_if]},
     }
+    look = "Repair what an earlier run left broken. Does the lab answer?"
     return {
         "title": experiment.name,
         "description": experiment.summary,
@@ -81,7 +82,7 @@ def translate(experiment: Experiment, variant: str | None = None) -> Json:
         # The addon refuses to run without a single question.
         "controls": [{"name": "aborts", "provider": aborts}] if experiment.abort_if else [],
         "method": [
-            _step("look", "Repair what an earlier run left broken. Does the lab answer?", _RESTART),
+            _step("look", look, _RESTART, fault=fault),
             *set_up,
             _step("clean", clean, longest, minutes=CLEAN_MINUTES, more=MORE_CLEAN_MINUTES),
             *_breaks(experiment, fault),
@@ -194,7 +195,7 @@ def _in_words(fault: Fault) -> tuple[str, str, str, str]:
         case Crash(service=service):
             return (
                 f"Kill the container of one {service} pod, in turns",
-                "Did its restart count go up?",
+                "Did Kubernetes see that container end?",
                 f"Kill no {service} container any more",
                 f"Is every {service} pod ready?",
             )

@@ -180,8 +180,10 @@ def step[**P](
 
 
 @step("look")
-def look(run: _Run) -> str:
-    return run.seams.lab.sweep_and_look()
+def look(run: _Run, fault: Fault) -> str:
+    looked = run.seams.lab.sweep_and_look()
+    # Not any sooner: the sweep would take it away again.
+    return f"{looked.removesuffix('.')}; {run.seams.faults.get_ready(fault)}"
 
 
 @step("variant")

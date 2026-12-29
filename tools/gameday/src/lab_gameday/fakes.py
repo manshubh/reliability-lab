@@ -87,6 +87,10 @@ class Fakes:
 
     # Faults
 
+    def get_ready(self, fault: Fault) -> str:
+        self._asked("get_ready")
+        return "ready to look"
+
     def apply(self, fault: Fault, turn: int) -> str:
         self._asked("apply")
         if self.broke_at is None:
@@ -175,7 +179,7 @@ class Fakes:
 
     def sweep_and_look(self) -> str:
         self._asked("sweep_and_look")
-        return "nothing was left over, and everything answers"
+        return "nothing was left over. Everything answers."
 
     def was_clean(self, seconds: float) -> str:
         self._asked("was_clean")
