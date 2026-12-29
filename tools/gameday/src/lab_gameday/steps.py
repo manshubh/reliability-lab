@@ -249,7 +249,11 @@ def _keep_watching(run: _Run, fault: Fault, until: float) -> None:
     while (left := (run.broke_at or 0) + until - clock.time()) > 0:
         clock.sleep(min(left, LOOK_EVERY))
         run.seams.lab.still_measuring()
-        run.seams.faults.still_on(fault)
+        try:
+            run.seams.faults.still_on(fault)
+        except LabError:
+            # A single answer can get lost. A fault that has ended is still gone.
+            run.seams.faults.still_on(fault)
 
 
 @step("repair")

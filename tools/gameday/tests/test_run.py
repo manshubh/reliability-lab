@@ -158,13 +158,22 @@ def test_nothing_more_is_broken_after_a_step_that_was_not_ok(
     assert said(journal, "rollbacks") == PUT_BACK
 
 
-@pytest.mark.parametrize("method", ["still_on", "still_measuring"])
-def test_a_fault_or_a_measurement_that_ends_early_is_noticed(fakes: Fakes, method: str) -> None:
-    happens(fakes, method, [10], refuse("the worker's pod was replaced"))
+@pytest.mark.parametrize(("method", "times"), [("still_on", [10, 11]), ("still_measuring", [10])])
+def test_a_fault_or_a_measurement_that_ends_early_is_noticed(
+    fakes: Fakes, method: str, times: list[int]
+) -> None:
+    happens(fakes, method, times, refuse("the worker's pod was replaced"))
     journal = fakes.play(translate(OUTAGE))
     assert words(journal, "watch") == "the worker's pod was replaced"
     assert fakes.called("remove")[0] - fakes.called("apply")[0] == 50
     assert said(journal, "rollbacks") == PUT_BACK
+
+
+def test_one_lost_answer_about_the_fault_ends_nothing(fakes: Fakes) -> None:
+    happens(fakes, "still_on", [10], refuse("the API server didn't answer"))
+    journal = fakes.play(translate(OUTAGE))
+    assert ("watch", True) in said(journal)
+    assert fakes.called("remove")[0] - fakes.called("apply")[0] == 180
 
 
 def test_an_abort_stops_the_run_and_the_lab_is_put_back(fakes: Fakes) -> None:
