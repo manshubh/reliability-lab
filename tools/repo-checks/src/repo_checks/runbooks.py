@@ -11,7 +11,7 @@ not on GitHub. `make alert-test` opens a published page.
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -88,7 +88,7 @@ def check(repository: Path, files: list[Path]) -> Iterator[str]:
         yield f"{repository / RUNBOOKS}: there is no runbook here. Every alert needs one"
     # Compared with the names as they are listed. macOS also finds a file by
     # its name in the wrong case, and GitHub doesn't.
-    urls = {_PUBLISHED + page.name for page in pages}
+    urls = {published(page) for page in pages}
 
     for path in files:
         try:
@@ -97,30 +97,43 @@ def check(repository: Path, files: list[Path]) -> Iterator[str]:
             yield f"{path}: {error}"
             continue
         for rule in rules:
-            for problem in _alert_problems(rule, urls):
+            for problem in (*incomplete(rule), *wrong_runbook(rule, urls)):
                 yield f"{path}: alert {rule['alert']}: {problem}"
     yield from _forgotten(repository, files)
 
     for page in pages:
-        for problem in _runbook_problems(page.read_text()):
+        for problem in runbook_problems(page.read_text()):
             yield f"{page}: {problem}"
 
 
-def _alert_problems(rule: dict[str, Any], urls: set[str]) -> Iterator[str]:
-    severity = (rule.get("labels") or {}).get("severity")
+def published(page: Path) -> str:
+    """The address at which a runbook of this repository can be read."""
+    return _PUBLISHED + page.name
+
+
+def incomplete(alert: Mapping[str, Any]) -> Iterator[str]:
+    """Yield what an alert doesn't say, although whoever gets it needs it.
+
+    A rule and a delivered alert both have what this reads: labels and annotations.
+    """
+    severity = (alert.get("labels") or {}).get("severity")
     if severity not in _SEVERITIES:
         yield (
             f"the label severity must be {' or '.join(_SEVERITIES)}, not {severity}. "
             "docs/policies/severity.md says which"
         )
-    annotations = rule.get("annotations") or {}
+    annotations = alert.get("annotations") or {}
     for name in ("summary", "runbook_url", "dashboard_url"):
         text = str(annotations.get(name) or "").strip()
         if not text:
             yield f"the annotation {name} is missing. Whoever gets the alert needs it"
         elif name == "dashboard_url" and not text.startswith(("http://", "https://")):
             yield f"dashboard_url is {text}. It must be a link, with http:// or https://"
-    url = annotations.get("runbook_url")
+
+
+def wrong_runbook(rule: Mapping[str, Any], urls: Collection[str]) -> Iterator[str]:
+    """Yield it if a rule's link leads to none of these runbooks, or to another alert's."""
+    url = (rule.get("annotations") or {}).get("runbook_url")
     if url and url not in urls:
         yield (
             f"runbook_url is {url}, which leads to no runbook. "
@@ -147,7 +160,8 @@ def _forgotten(repository: Path, files: list[Path]) -> Iterator[str]:
                 )
 
 
-def _runbook_problems(text: str) -> Iterator[str]:
+def runbook_problems(text: str) -> Iterator[str]:
+    """Yield every section that a runbook lacks, or has wrong."""
     sections = _sections(text)
     for title in _SECTIONS:
         found = [section for section in sections if section.title == title]
