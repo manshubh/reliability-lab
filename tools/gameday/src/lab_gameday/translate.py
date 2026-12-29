@@ -246,7 +246,7 @@ def _alerts_in_words(expected: Sequence[ExpectedAlert]) -> dict[str, str]:
         "alerts-fired": _listed(must) if must else "none had to ring",
         "no-unexpected-alerts": f"no other rang ({_listed(may)} may)" if may else "no other rang",
         "alerts-complete": "each had severity, summary, runbook and dashboard",
-        "runbook-resolves": "the link of each to its runbook opens",
+        "runbook-resolves": "the link of each leads to a complete runbook",
     }
 
 
