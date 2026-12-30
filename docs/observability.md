@@ -18,7 +18,7 @@ Prometheus, run by the Prometheus Operator, records what the system does. It com
 Two dashboards, in Grafana's folder "Reliability Lab". Each links to the other, for the same time range.
 
 - **[Journeys](http://localhost:3000/d/lab-journeys): are users OK?** The alerts firing now and over time; how fast each promise uses up its error budget; each journey's requests, errors, latency and share of fast enough answers, measured at the gateway; the share of orders that are late, how long orders take to complete, how many are pending and for how long.
-- **[Services](http://localhost:3000/d/lab-services): if not, why?** Each service's requests, errors and p99 latency; the same for the calls between them, as the caller sees them; the database connections in use and the waits for one; order jobs and their attempts; the circuit breaker of each worker; the pods ready, of those wanted; and the CPU and memory of each node.
+- **[Services](http://localhost:3000/d/lab-services): if not, why?** Each service's requests, errors and p99 latency; the same for the calls between them, as the caller sees them; whether the catalog's answers come from memory or from the database; the database connections in use and the waits for one; order jobs and their attempts; the circuit breaker of each worker; the pods ready, of those wanted; and the CPU and memory of each node.
 
 How to read them:
 

@@ -732,6 +732,109 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "Where api got the answers for users who browse. Hit: from memory, less than 2 minutes old. Miss: from the database, as memory had none so fresh. All are misses right after a restart, and when the cache is switched off. Stale: an older one from memory, as the database was slow or failed. 0 stale is healthy.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "axisSoftMax": 1,
+            "lineWidth": 2
+          },
+          "min": 0,
+          "unit": "reqps"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^hit( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00a888",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^miss( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#338ced",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^stale( |$)/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#d28e05",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "asc"
+        }
+      },
+      "repeatDirection": "h",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (outcome) (rate(catalog_cache_requests_total[1m]))",
+          "instant": false,
+          "legendFormat": "{{outcome}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Catalog answers",
+      "transparent": false,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "description": "Share of its connections to Postgres that a pod is using, for each service's busiest pod: each pod has a pool of its own. At 100%, the next request has to wait for a connection.",
       "fieldConfig": {
         "defaults": {
@@ -810,11 +913,11 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
-        "x": 0,
+        "w": 8,
+        "x": 8,
         "y": 16
       },
-      "id": 7,
+      "id": 8,
       "options": {
         "legend": {
           "calcs": [],
@@ -950,11 +1053,11 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
-        "x": 6,
+        "w": 8,
+        "x": 16,
         "y": 16
       },
-      "id": 8,
+      "id": 9,
       "options": {
         "legend": {
           "calcs": [],
@@ -1169,11 +1272,11 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
-        "x": 12,
-        "y": 16
+        "w": 12,
+        "x": 0,
+        "y": 24
       },
-      "id": 9,
+      "id": 10,
       "options": {
         "legend": {
           "calcs": [],
@@ -1377,11 +1480,11 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
-        "x": 18,
-        "y": 16
+        "w": 12,
+        "x": 12,
+        "y": 24
       },
-      "id": 10,
+      "id": 11,
       "options": {
         "legend": {
           "calcs": [],
@@ -1467,9 +1570,9 @@
         "h": 5,
         "w": 24,
         "x": 0,
-        "y": 24
+        "y": 32
       },
-      "id": 11,
+      "id": 12,
       "options": {
         "alignValue": "left",
         "legend": {
@@ -1559,9 +1662,9 @@
         "h": 10,
         "w": 12,
         "x": 0,
-        "y": 29
+        "y": 37
       },
-      "id": 12,
+      "id": 13,
       "options": {
         "alignValue": "left",
         "legend": {
@@ -1729,9 +1832,9 @@
         "h": 10,
         "w": 12,
         "x": 12,
-        "y": 29
+        "y": 37
       },
-      "id": 13,
+      "id": 14,
       "options": {
         "legend": {
           "calcs": [],

@@ -51,6 +51,9 @@ JOBS = {
     "cancelled": NEUTRAL,
 }
 
+# Where api's answers about the catalog came from.
+ANSWERS = {"hit": AQUA, "miss": BLUE, "stale": YELLOW}
+
 NODES = {
     "lab-control-plane": VIOLET,
     "lab-worker": BLUE,
@@ -155,6 +158,20 @@ def panels() -> Sequence[Panel]:
             width=8,
         ),
         lines(
+            "Catalog answers",
+            "Where api got the answers for users who browse. Hit: from memory, less than 2 "
+            "minutes old. Miss: from the database, as memory had none so fresh. All are "
+            "misses right after a restart, and when the cache is switched off. Stale: an "
+            "older one from memory, as the database was slow or failed. 0 stale is healthy.",
+            unit=REQUESTS_PER_SECOND,
+            queries=[
+                Query("sum by (outcome) (rate(catalog_cache_requests_total[1m]))", "{{outcome}}"),
+            ],
+            colors=ANSWERS,
+            axis_to=1,
+            width=8,
+        ),
+        lines(
             "Database pool in use",
             "Share of its connections to Postgres that a pod is using, for each service's "
             "busiest pod: each pod has a pool of its own. At 100%, the next request has to "
@@ -169,7 +186,7 @@ def panels() -> Sequence[Panel]:
             ],
             colors=SERVICES,
             axis_to=1,
-            width=6,
+            width=8,
         ),
         dashed(
             lines(
@@ -188,7 +205,7 @@ def panels() -> Sequence[Panel]:
                 ],
                 colors=SERVICES,
                 axis_to=1,
-                width=6,
+                width=8,
             ),
             ending="gave up",
         ),
@@ -203,7 +220,7 @@ def panels() -> Sequence[Panel]:
             queries=[Query("max by (state) (cnpg_process_order_jobs_count)", "{{state}}")],
             colors=JOBS,
             axis_to=10,
-            width=6,
+            width=12,
         ),
         lines(
             "Job attempts",
@@ -215,7 +232,7 @@ def panels() -> Sequence[Panel]:
             queries=[Query("sum by (outcome) (rate(job_attempts_total[1m]))", "{{outcome}}")],
             colors=JOBS,
             axis_to=1,
-            width=6,
+            width=12,
         ),
         bands(
             "Circuit breaker",
