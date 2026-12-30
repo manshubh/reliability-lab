@@ -64,12 +64,14 @@ MEASURES = {
         # DB_MAX_CONNS, for as long as no Deployment sets it.
         highest=8,
     ),
+    # Without the worker's: its jobs may wait for a connection, as no user waits for
+    # them. A worker that is busy with ten orders can have all 8 in use for a moment.
     "db-pool-in-use": Measure(
-        "share of a pod's database connections in use at once, in any service",
+        "share of a pod's database connections in use at once, in api or orders",
         "share",
-        f'max(last_over_time(db_pool_connections{{state="in_use"}}[{FRESH_SECONDS}s])'
+        f'max(last_over_time(db_pool_connections{{job=~"api|orders",state="in_use"}}[{FRESH_SECONDS}s])'
         f" / ignoring(state) last_over_time(db_pool_connections_max[{FRESH_SECONDS}s]))",
-        pods='job=~"api|orders|worker"',
+        pods='job=~"api|orders"',
         highest=1,
     ),
     "seconds-until-ready": Measure(

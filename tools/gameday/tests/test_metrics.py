@@ -298,6 +298,7 @@ def recorded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Prometheus]:
         return lambda n, at: value(n) if _second_worker(at) == "1" else None
 
     one, two = WORKER | {"pod": "one"}, WORKER | {"pod": "two"}
+    api = {"job": "api", "container": "api", "pod": "three"}
     calls, pool = "http_client_requests_total", "db_pool_connections"
     file = tmp_path_factory.mktemp("run") / "a.gz"
     with gzip.open(file, "wt", encoding="utf-8") as text:
@@ -311,6 +312,9 @@ def recorded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Prometheus]:
                 line(pool, while_read(lambda _: "2"), state="in_use", **two),
                 line(f"{pool}_max", lambda *_: "8", **one),
                 line(f"{pool}_max", while_read(lambda _: "8"), **two),
+                line("up", lambda *_: "1", **api),
+                line(pool, lambda *_: "1", state="in_use", **api),
+                line(f"{pool}_max", lambda *_: "8", **api),
                 line("cnpg_orders_pending_count", lambda *_: "3", job="app/postgres"),
             ]
         )
@@ -324,7 +328,8 @@ def recorded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Prometheus]:
         ("payments-calls", 6),
         ("orders-pending", 3),
         ("db-connections-in-use", 2),
-        ("db-pool-in-use", 0.25),
+        # The second worker's 2 of 8 don't count.
+        ("db-pool-in-use", 0.125),
     ],
 )
 def test_a_measure(recorded: Prometheus, name: str, value: float) -> None:

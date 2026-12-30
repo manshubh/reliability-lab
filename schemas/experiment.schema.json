@@ -337,7 +337,7 @@
         },
         {
           "const": "db-pool-in-use",
-          "description": "share of a pod's database connections in use at once, in any service"
+          "description": "share of a pod's database connections in use at once, in api or orders"
         },
         {
           "const": "seconds-until-ready",
