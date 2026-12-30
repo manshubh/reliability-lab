@@ -324,12 +324,18 @@ snapshot: ## Save the lab's state, to find out later why a run failed (evidence/
 require-minutes:
 	@case "$$MINUTES" in "" | 0* | *[!0-9]*) echo "error: MINUTES must be a whole number above 0, got '$$MINUTES'" >&2; exit 1 ;; esac
 
-.PHONY: rehearse rehearse-baseline
+.PHONY: rehearse rehearse-baseline rehearse-gameday
 rehearse: | require-tools require-helm-diff ## Delete the running lab, then do what the smoke workflow does: up, smoke, budget, snapshot, down
 	@platform/rehearse.sh up smoke budget
 
 rehearse-baseline: | require-tools require-helm-diff require-minutes ## Delete the running lab, then do what each of the baseline workflow's ten labs does: up, smoke, baseline (MINUTES=), snapshot, down
 	@ON_BROKEN=warn platform/rehearse.sh up smoke baseline
+
+# The plan first, for two reasons: it says how long this is going to take, and it
+# refuses what the game day would, such as a misspelled EXP=, before the running
+# lab is gone.
+rehearse-gameday: | require-tools require-helm-diff plan ## Delete the running lab, then do what each of the gameday workflow's ten labs does: up, smoke, gameday (EXP=, VARIANT=, QUIET=), report, snapshot, down
+	@platform/rehearse.sh up smoke gameday report
 
 ##@ Game day
 

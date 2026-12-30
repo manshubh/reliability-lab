@@ -1,0 +1,78 @@
+# Does the lab cope with every experiment on GitHub's runners? Started by hand:
+# ten labs side by side, each built from nothing, broken four times, judged, and
+# deleted again. Ten, as one run can be luck.
+# `make rehearse-gameday` does the same with one lab on a laptop.
+name: gameday
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No concurrency group: two runs at once are welcome, but fill all 20 places
+# that a free account has for jobs. A pull request's check then waits.
+
+jobs:
+  lab:
+    name: gameday ${{ matrix.lab }} on ${{ matrix.arch }}
+    strategy:
+      # What one lab couldn't cope with says little about the other nine.
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        lab: [1, 2, 3, 4, 5]
+        # Adds the runner to each lab of that architecture.
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Longer than all the steps' own limits together, so that a step that hangs
+    # can't cost the evidence (see smoke.yml).
+    timeout-minutes: 205
+    env:
+      # Every target's files go in one folder, evidence/<this>/, which is also
+      # where `make report` looks. The artifact is named after it too, and two
+      # with the same name would fail.
+      LAB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}-${{ matrix.lab }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: 2026.9.1
+      - run: make tools
+        timeout-minutes: 5
+      - run: make up
+        timeout-minutes: 25
+      - run: make smoke
+        timeout-minutes: 10
+      # It fails when an experiment does, and so the job is red: the lab didn't
+      # cope with something that it should cope with.
+      - run: make gameday
+        id: gameday
+        # The four experiments, each timed by itself on a laptop, add up to 70. One can
+        # take 32, if its lab gets clean at the last moment and doesn't recover, and this
+        # is enough for four of those.
+        timeout-minutes: 130
+      # Also after a failure, which is when somebody wants to read it. Without a
+      # game day, there is nothing to report.
+      - run: make report
+        if: always() && steps.gameday.outcome != 'skipped'
+        timeout-minutes: 5
+      - run: make snapshot
+        if: always()
+        timeout-minutes: 5
+      # Before the lab is deleted (see smoke.yml).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: evidence-${{ env.LAB_RUN_ID }}
+          path: evidence/
+      - run: make down
+        if: always()
+        timeout-minutes: 5
