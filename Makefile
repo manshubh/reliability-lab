@@ -380,10 +380,10 @@ gameday: | require-tools ## Break the running lab as the experiments say, one af
 # workflow has to name its run only once. Never "the newest one": which one that was would
 # be a guess. Taken from the environment, as MINUTES is.
 .PHONY: report
-report: | require-tools ## Make a page of a game day that a stranger can read, without the lab (RUN=evidence/<run>)
+report: | require-tools ## Make a page of a game day that a stranger can read, and a draft of a postmortem for each failure, without the lab (RUN=evidence/<run>)
 	@run="$${RUN:-evidence/$$LAB_RUN_ID}"; \
 	if [ ! -d "$$run" ]; then echo "There is no $$run. Say which run: make report RUN=evidence/<run>" >&2; exit 1; fi; \
-	uv run --project tools --locked report "$$run" --slos reliability/slos --experiments experiments
+	uv run --project tools --locked report "$$run" --slos reliability/slos --experiments experiments --template docs/postmortems/template.md
 
 plan: ## Write plan.json: the experiment groups to run
 status: ## Write the run summary; exit non-zero on red or yellow

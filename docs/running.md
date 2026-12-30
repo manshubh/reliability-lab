@@ -266,6 +266,7 @@ And in a folder for each experiment, such as `e03-dependency-outage/`:
 | `logs/` | Every line that the app's services wrote, a file for each service. |
 | `k8s-events.json` | What Kubernetes noted in the whole cluster, such as a container that it started again. |
 | `cluster-state.json` | The nodes, the pods and what runs them, at the start and at the end. |
+| `postmortem.md` | The draft of [a postmortem](#the-report), after a failure and `make report`. |
 
 To see the graphs of an experiment again, without a lab: `make open-baseline RUN=evidence/<run>/<experiment>`.
 
@@ -292,6 +293,7 @@ Two things look like mistakes, and aren't. After an outage of payments, new user
 If an experiment **"contradicts itself"**, its files say things that can't all be true, such as a pass with a check that didn't hold. Then the page shows no verdict for it, whatever the files say, until somebody has found out why.
 
 - **A failed experiment doesn't fail the command.** A report about it is a good report. The command fails if the report has a hole, because a file is missing or damaged, if the files contradict each other, or if the page names you, your machine or your home folder. The page is there all the same, and says what it can't tell. Without any results, there is no page.
+- **A postmortem is begun for each experiment that failed,** `postmortem.md` in its folder. What was measured is filled in, and the questions that need a person are open. It comes from [the template](postmortems/template.md) that a real incident would use. Once you have written into it, `make report` leaves it alone.
 - **`RUN=` can be left out** if `LAB_RUN_ID` is the one that `make gameday` had. That is for workflows.
 
 ### What to leave alone meanwhile

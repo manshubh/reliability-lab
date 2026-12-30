@@ -17,7 +17,7 @@ Each promise has its own budget, counted over a *lab month*: the last thirty nig
 | 100% or more | **Changes to `app/` stop.** Only those labelled `reliability` go in: fixes and reverts |
 
 - **One is enough.** The most used budget decides. Users who can't order aren't helped by a catalog that works.
-- **A postmortem** is a short text: what happened, who felt it, why, and what will change. It looks for causes, not for somebody to blame.
+- **[A postmortem](../postmortems/template.md)** is a short text: what happened, who felt it, why, and what will change. It looks for causes, not for somebody to blame.
 - **It ends by itself.** Bad nights drop out of the last thirty, and changes go in again once less than 100% is used.
 
 **Why it blocks, and doesn't just warn.** There is always a release that can't wait, so a warning would be passed over just when it matters. Blocking has a price: finished work waits, perhaps for weeks, even if it had nothing to do with the failures.

@@ -97,7 +97,7 @@
 <dt>What we expected</dt>
 <dd>{{ card.hypothesis or 'Nobody knows any more: the run kept nothing about it.' }}</dd>
 <dt>What came out</dt>
-<dd>{{ card.meaning }} {{ card.gist }} {{ card.felt }}</dd>
+<dd>{{ card.meaning }} {{ card.gist }} {{ card.felt }}{% if card.draft %} There is <a href="{{ card.draft }}">a postmortem</a>{% if card.failed %}, for a person to finish{% else %} as well, although it didn't fail{% endif %}.{% endif %}</dd>
 </dl>
 {% for contradiction in card.contradictions %}
 <p class="look"><strong>Contradiction:</strong> {{ contradiction }}</p>

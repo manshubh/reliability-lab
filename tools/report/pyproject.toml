@@ -2,7 +2,7 @@
 # Not "report", like the folder (see ../dashboards/pyproject.toml).
 name = "lab-report"
 version = "0.1.0"
-description = "Makes a page out of a game day's evidence that a stranger can read."
+description = "Makes a page out of a game day's evidence that a stranger can read, and a draft of a postmortem for each failure."
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "jinja2>=3.1.6",

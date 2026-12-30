@@ -104,6 +104,8 @@ class _Card:
     name: str
     # One of the six words, or _DOUBTED.
     verdict: str
+    # By its own word, however much that is worth. Then a postmortem is begun.
+    failed: bool
     badge: str
     meaning: str
     # How many checks held, or why there is a verdict all the same.
@@ -135,6 +137,7 @@ class _Card:
     unspent: Sequence[str]
     # The least memory that the machine had left, in bytes. None: nobody knows.
     spare: float | None
+    draft: str | None
 
 
 @dataclass(frozen=True)
@@ -144,13 +147,13 @@ class Page:
     missing: Sequence[str]
 
 
-def make(run: Run) -> Page:
-    """The whole page."""
+def make(run: Run, drafts: Mapping[str, str]) -> Page:
+    """The whole page. `drafts` are the names of the postmortems' files, by their folders."""
     results = run.results
     cards, refused = [], [*run.refused]
     for shown in run.shown:
         try:
-            cards.append(_card(run, shown))
+            cards.append(_card(run, shown, drafts.get(shown.folder.name)))
         except Exception as error:
             # Something that nobody thought of. The others are worth telling all the same.
             refused.append(Refused(shown.folder.name, _untold("It", error)))
@@ -435,7 +438,7 @@ def _least_memory(shown: Shown) -> float | None:
     return min(every, default=None)
 
 
-def _card(run: Run, shown: Shown) -> _Card:
+def _card(run: Run, shown: Shown, draft: str | None) -> _Card:
     result, measured = shown.result, _measured(run, shown)
     shown = replace(shown, looked_at=measured.looked_at)
     verdict: str = result.verdict
@@ -467,6 +470,7 @@ def _card(run: Run, shown: Shown) -> _Card:
         anchor=shown.folder.name,
         name=_title(shown),
         verdict=verdict,
+        failed=result.verdict == "fail",
         badge=badge,
         meaning=meaning,
         gist=gist,
@@ -494,6 +498,7 @@ def _card(run: Run, shown: Shown) -> _Card:
         ],
         unspent=[each.slo for each in measured.spent if each.share == 0],
         spare=measured.spare,
+        draft=draft and f"{shown.folder.name}/{draft}",
     )
 
 

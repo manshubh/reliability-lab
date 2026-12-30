@@ -1,4 +1,4 @@
-"""Read a game day's folder: what every page is made from.
+"""Read a game day's folder: what every page and every draft is made from.
 
 The files are described where they are written (lab_gameday.results). Whatever is
 missing, damaged or can't be true is said in words, and the rest is read all the same:

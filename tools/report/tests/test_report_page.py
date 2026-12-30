@@ -88,7 +88,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
 
 
 def seen(run: Run) -> Seen:
-    return Seen(make(run).html)
+    return Seen(make(run, {}).html)
 
 
 def with_first(run: Run, **changes: Any) -> Run:
@@ -103,7 +103,7 @@ def test_the_first_lines_say_what_came_out(run: Run) -> None:
     assert "1 of 2 experiments passed" in text
     assert "21 September 2026, 08:00:00 to" in text
     assert "commit 0123456789ab" in text
-    assert make(run).missing == []
+    assert make(run, {}).missing == []
 
 
 def test_the_list_says_who_felt_it_and_what_failed_in_words(run: Run) -> None:
@@ -224,7 +224,7 @@ def test_what_failed_comes_before_what_nobody_knows(run: Run) -> None:
 
 
 def test_the_page_needs_nothing_from_anywhere(run: Run) -> None:
-    html = make(run).html
+    html = make(run, {}).html
     page = Seen(html)
     assert {"script", "link", "img", "iframe", "object", "use", "image"}.isdisjoint(page.tags)
     assert all(link.startswith("#") for link in page.links)
@@ -257,7 +257,7 @@ def test_no_word_of_the_evidence_is_taken_for_html(run: Run) -> None:
             "machine": {"cpu_model": HOSTILE, "cloud": HOSTILE, "os": HOSTILE},
         }
     )
-    page = make(replace(hostile, results=results, shown=[first, *others]))
+    page = make(replace(hostile, results=results, shown=[first, *others]), {})
     assert "<script" not in page.html
     assert "javascript:" not in page.html
     assert HOSTILE not in page.html
@@ -407,7 +407,7 @@ def test_one_experiment_that_passed(tmp_path: Path) -> None:
     text = seen(run).text
     assert "within 30 s. All 6 checks held. In an experiment" in text
     assert "What we didn't expect" not in text
-    assert 'class="overview"' not in make(run).html
+    assert 'class="overview"' not in make(run, {}).html
     assert 'That is what "passed" means here, and not that nobody noticed.' in text
 
 
@@ -467,7 +467,7 @@ def test_the_charts_of_what_held_can_wait(run: Run) -> None:
 
 
 def test_a_phone_is_told_that_there_is_more_of_a_chart(run: Run) -> None:
-    html = make(run).html
+    html = make(run, {}).html
     media = html.index("@media (max-width: 60rem)")
     assert "Move the chart sideways" in html[media : media + 200]
 
@@ -505,7 +505,7 @@ def test_the_least_memory_that_was_left(tmp_path: Path, run: Run) -> None:
     bundle = Bundle(tmp_path / "a-run", ROOT)
     bundle.add("e03")
     without(bundle.add("e13") / "metrics.jsonl.gz", MEMORY)
-    made = make(load(bundle.finish(), bundle.slos, bundle.experiments))
+    made = make(load(bundle.finish(), bundle.slos, bundle.experiments), {})
     text = Seen(made.html).text
     assert "As far as it was read, the machine had 4.0 GiB" in text
     assert "Nobody knows it for Gateway outage." in text
@@ -580,7 +580,7 @@ def test_a_recording_that_is_missing_or_cut_off_leaves_the_rest_of_the_page(tmp_
     whole, cut, gone = (bundle.add(number) / "metrics.jsonl.gz" for number in ("e01", "e03", "e13"))
     cut.write_bytes(cut.read_bytes()[:2000])
     gone.unlink()
-    made = make(load(bundle.finish(), bundle.slos, bundle.experiments))
+    made = make(load(bundle.finish(), bundle.slos, bundle.experiments), {})
     page = Seen(made.html)
     assert whole.exists()
     assert "3 of 3 experiments passed" in page.text
@@ -597,7 +597,7 @@ def test_a_run_that_was_killed_is_not_said_to_have_gone_well(tmp_path: Path) -> 
     bundle = Bundle(tmp_path / "a-run", ROOT)
     bundle.add("e03")
     bundle.add("e13")
-    made = make(load(bundle.folder, bundle.slos, bundle.experiments))
+    made = make(load(bundle.folder, bundle.slos, bundle.experiments), {})
     text = Seen(made.html).text
     assert "This run didn't come to its end, or its results are lost" in text
     assert "Nobody knows how many experiments were planned. 2 of the 2 that are known" in text
@@ -657,7 +657,7 @@ def test_what_the_recording_has_not_is_missing(run: Run, monkeypatch: pytest.Mon
         return ["It ends too early."] if shown.result.experiment.startswith("e13") else []
 
     monkeypatch.setattr(series, "missing", tells)
-    made = make(run)
+    made = make(run, {})
     assert made.missing == ["Gateway outage: It ends too early."]
     assert "Missing: It ends too early." in Seen(made.html).text
 
@@ -696,7 +696,7 @@ def told_when(run: Run, seconds: float) -> str:
 
 def test_files_that_contradict_each_other_make_no_verdict(run: Run) -> None:
     gateway = replace(run.shown[1], contradictions=["Its verdict is pass, and it isn't."])
-    made = make(replace(run, shown=[run.shown[0], gateway]))
+    made = make(replace(run, shown=[run.shown[0], gateway]), {})
     page = Seen(made.html)
     assert "0 of 2 experiments passed" in page.text
     assert page.text.count("Contradicts itself Gateway outage") == 2
@@ -715,7 +715,7 @@ def test_what_goes_wrong_in_the_charts_costs_only_them(
         raise RuntimeError("nobody thought of that")
 
     monkeypatch.setattr(series, "charts", breaks)
-    made = make(run)
+    made = make(run, {})
     page = Seen(made.html)
     assert "1 of 2 experiments passed" in page.text
     assert "breaker-limits-calls" in page.open
@@ -735,7 +735,7 @@ def test_an_experiment_that_cannot_be_told_costs_only_itself(
         return []
 
     monkeypatch.setattr(page, "_unseen", breaks)
-    made = make(run)
+    made = make(run, {})
     text = Seen(made.html).text
     assert "1 of 2 experiments passed" in text
     assert "Not shown e03-dependency-outage It can't be told: RuntimeError." in text
@@ -752,7 +752,7 @@ def test_a_wrong_name_in_the_template_is_no_empty_space(
     template.write_text(template.read_text().replace("{{ headline }}", "{{ headlin }}"))
     monkeypatch.setattr(page, "_HERE", here)
     with pytest.raises(UndefinedError, match="headlin"):
-        make(run)
+        make(run, {})
 
 
 def test_a_letter_that_no_page_can_show(run: Run) -> None:
@@ -763,7 +763,7 @@ def test_a_letter_that_no_page_can_show(run: Run) -> None:
     alerts = [ring.model_copy(update={"alert": odd}) for ring in timeline.alerts or []]
     changes = {"timeline": timeline.model_copy(update={"alerts": alerts})}
     first = replace(first, result=first.result.model_copy(update=changes))
-    html = make(replace(run, shown=[first])).html
+    html = make(replace(run, shown=[first]), {}).html
     html.encode()
     assert "half \N{REPLACEMENT CHARACTER} and \N{REPLACEMENT CHARACTER} and" in html
     assert not {"\ud800", "\x00", "\u202e"} & set(html)
@@ -780,12 +780,21 @@ def test_what_is_missing_is_not_said_to_be_there(tmp_path: Path, run: Run) -> No
     assert "But something is missing or can't be true: see what limits these numbers" in text
 
 
+def test_a_postmortem_is_linked_from_its_card(run: Run) -> None:
+    page = Seen(make(run, {"e03-dependency-outage": "postmortem.md"}).html)
+    assert page.links.count("e03-dependency-outage/postmortem.md") == 1
+    assert "There is a postmortem , for a person to finish." in page.text
+    # A person may have begun one for a run that passed.
+    text = Seen(make(run, {"e13-gateway-outage": "postmortem.md"}).html).text
+    assert "There is a postmortem as well, although it didn't fail." in text
+
+
 def test_the_same_run_gives_the_same_bytes(run: Run) -> None:
     """In processes of their own, as a set has another order in each of them."""
     code = (
         "import sys; from pathlib import Path; from lab_report.page import make;"
         "from lab_report.run import load;"
-        "sys.stdout.buffer.write(make(load(*map(Path, sys.argv[1:]))).html.encode())"
+        "sys.stdout.buffer.write(make(load(*map(Path, sys.argv[1:])), {}).html.encode())"
     )
     folders = (run.folder, ROOT / "reliability/slos", ROOT / "experiments")
     command = [sys.executable, "-c", code, *map(str, folders)]
@@ -799,4 +808,4 @@ def test_the_same_run_gives_the_same_bytes(run: Run) -> None:
         for seed, zone in (("1", "UTC"), ("2", "Asia/Kolkata"))
     ]
     assert pages[0] == pages[1]
-    assert pages[0].decode() == make(run).html
+    assert pages[0].decode() == make(run, {}).html
