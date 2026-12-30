@@ -7,7 +7,9 @@ The lab has to fit on a free GitHub runner, and leave room there for failures. T
 | Memory | 30% | 74–75% | 63% | 71% at the least |
 | CPU | 20% | 87–92% | 88% | 82–89% |
 
-**Both targets are met with room to spare.** They are for the lab at rest: it uses about 4 GiB of memory then, and 0.32 to 0.53 of a runner's 4 cores. Under load, 0.44 to 0.70 cores are busy on average, and at most 4.6 GiB of memory are in use, the load generator included. So the load takes about 4% of a runner's CPU, and about as much of its memory. The rest is for the fault injection and the gradual rollouts still to come.
+**Both targets are met with room to spare.** They are for the lab at rest: it uses about 4 GiB of memory then, and 0.32 to 0.53 of a runner's 4 cores. Under load, 0.44 to 0.70 cores are busy on average, and at most 4.6 GiB of memory are in use, the load generator included. So the load takes about 4% of a runner's CPU, and about as much of its memory. The rest is for [the faults](running.md#faults), and for the gradual rollouts still to come.
+
+**Chaos Mesh, which makes the faults, isn't in the tables on this page.** It came later. [One run](https://github.com/manshubh/reliability-lab/actions/runs/52158683470) of the `smoke` workflow has measured the lab with it, on 28 December 2026 at commit `62b12ad`. At rest, it took 64 MiB of memory on the x64 runner and 66 MiB on the arm64 one, and next to no CPU: 0.002 and 0.001 cores. `make up` took 8 min 59 s and 7 min 8 s. The first is about a minute longer than in the table below, and the second about a minute shorter, so this run can't say how much time it adds.
 
 ## At rest, on GitHub's runners
 
