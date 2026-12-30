@@ -1001,7 +1001,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The process_order jobs in the queue, by state. Near 0 is healthy: a job is done in under a second. Many available: the workers can't keep up, or none runs. Retryable: attempts failed and will be tried again. Discarded: given up for good, so an order never completes.",
+      "description": "The process_order jobs in the queue, by state. Near 0 is healthy: a job is done in under a second. Available: due now, or within 5 seconds. Many of them, with the circuit breaker closed: the workers can't keep up, or none runs. Scheduled: put off, as the breaker is open. Retryable: failed, and will be tried again. Discarded: given up for good, so an order never completes.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1209,7 +1209,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "How the worker's attempts ended. Healthy is completed only. Retried means the attempt failed, most often because payments-sim did.",
+      "description": "How the worker's attempts ended. Healthy is completed only. Retried means the attempt failed, most often because payments-sim did. Snoozed means that the job was put off, as the circuit breaker isn't closed. That uses up none of its attempts, so many of them are no reason to worry.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1417,6 +1417,98 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "Whether each worker pod calls payments-sim. Closed is healthy: every charge goes out. After several failed charges in a row the breaker opens, and the pod puts its jobs off instead. After 10 seconds it is half-open: the next charge goes out, to see whether payments-sim is back. With no order waiting, it stays half-open.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          },
+          "mappings": [
+            {
+              "options": {
+                "from": 2,
+                "result": {
+                  "color": "red",
+                  "text": "open"
+                },
+                "to": null
+              },
+              "type": "range"
+            },
+            {
+              "options": {
+                "from": 1,
+                "result": {
+                  "color": "orange",
+                  "text": "half-open"
+                },
+                "to": null
+              },
+              "type": "range"
+            },
+            {
+              "options": {
+                "from": 0,
+                "result": {
+                  "color": "green",
+                  "text": "closed"
+                },
+                "to": null
+              },
+              "type": "range"
+            }
+          ],
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 11,
+      "options": {
+        "alignValue": "left",
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "mergeValues": true,
+        "rowHeight": 0.9,
+        "showValue": "auto",
+        "tooltip": {
+          "mode": "single",
+          "sort": "asc"
+        }
+      },
+      "repeatDirection": "h",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (pod, peer) (circuit_breaker_state{state=\"half-open\"}) + 2 * sum by (pod, peer) (circuit_breaker_state{state=\"open\"})",
+          "instant": false,
+          "legendFormat": "{{pod}} to {{peer}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Circuit breaker",
+      "transparent": false,
+      "type": "state-timeline"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "description": "Whether each workload has all the pods it should have ready, some of them, or none. Green all along is healthy; a short orange piece is a pod being replaced.",
       "fieldConfig": {
         "defaults": {
@@ -1467,9 +1559,9 @@
         "h": 10,
         "w": 12,
         "x": 0,
-        "y": 24
+        "y": 29
       },
-      "id": 11,
+      "id": 12,
       "options": {
         "alignValue": "left",
         "legend": {
@@ -1637,9 +1729,9 @@
         "h": 10,
         "w": 12,
         "x": 12,
-        "y": 24
+        "y": 29
       },
-      "id": 12,
+      "id": 13,
       "options": {
         "legend": {
           "calcs": [],

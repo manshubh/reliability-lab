@@ -32,7 +32,7 @@ sum by (code) (rate(http_client_requests_total{peer="payments-sim"}[1m]))
 ```
 
 - `503`, `timeout` or `error`, and hardly any `200`: it refuses, is too slow, or can't be reached. The numbers may be tiny, as a worker that has seen several failures in a row calls it only every 10 seconds or so. No step here helps: get its owner. It stands for the payment provider. Once it answers, the waiting orders need no help: within half a minute, the workers are back at them, and get through 200 a second at most.
-- `503`, `timeout` or `error`, and many `200`: only some charges fail. Get its owner, too. Meanwhile, `avg_over_time(circuit_breaker_state{state="open"}[2m])` says for which part of the last 2 minutes each worker called nobody. If it is `0.25` or more, the worker holds back too many orders that could be charged: step 5.
+- `503`, `timeout` or `error`, and many `200`: only some charges fail. Get its owner, too. Meanwhile, look at "Circuit breaker" on [Services](http://localhost:3000/d/lab-services). If a worker's is open for a quarter of the time or more, it holds back too many orders that could be charged: step 5.
 - Only `200`, or no line: look at "Pending orders" on [Journeys](http://localhost:3000/d/lab-journeys). If it falls, or is near 0, the trouble is over, and only the end of the alert is late. If not, go on.
 
 3. **Does a session block the database?** Look three times, as a lock can come and go.

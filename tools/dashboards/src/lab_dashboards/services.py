@@ -195,9 +195,10 @@ def panels() -> Sequence[Panel]:
         lines(
             "Order jobs by state",
             "The process_order jobs in the queue, by state. Near 0 is healthy: a job is "
-            "done in under a second. Many available: the workers can't keep up, or none "
-            "runs. Retryable: attempts failed and will be tried again. Discarded: given up "
-            "for good, so an order never completes.",
+            "done in under a second. Available: due now, or within 5 seconds. Many of them, "
+            "with the circuit breaker closed: the workers can't keep up, or none runs. "
+            "Scheduled: put off, as the breaker is open. Retryable: failed, and will be tried "
+            "again. Discarded: given up for good, so an order never completes.",
             unit=COUNT,
             queries=[Query("max by (state) (cnpg_process_order_jobs_count)", "{{state}}")],
             colors=JOBS,
@@ -207,12 +208,36 @@ def panels() -> Sequence[Panel]:
         lines(
             "Job attempts",
             "How the worker's attempts ended. Healthy is completed only. Retried means the "
-            "attempt failed, most often because payments-sim did.",
+            "attempt failed, most often because payments-sim did. Snoozed means that the job "
+            "was put off, as the circuit breaker isn't closed. That uses up none of its "
+            "attempts, so many of them are no reason to worry.",
             unit=PER_SECOND,
             queries=[Query("sum by (outcome) (rate(job_attempts_total[1m]))", "{{outcome}}")],
             colors=JOBS,
             axis_to=1,
             width=6,
+        ),
+        bands(
+            "Circuit breaker",
+            "Whether each worker pod calls payments-sim. Closed is healthy: every charge goes "
+            "out. After several failed charges in a row the breaker opens, and the pod puts "
+            "its jobs off instead. After 10 seconds it is half-open: the next charge goes out, "
+            "to see whether payments-sim is back. With no order waiting, it stays half-open.",
+            unit=COUNT,
+            queries=[
+                Query(
+                    'sum by (pod, peer) (circuit_breaker_state{state="half-open"})'
+                    ' + 2 * sum by (pod, peer) (circuit_breaker_state{state="open"})',
+                    "{{pod}} to {{peer}}",
+                ),
+            ],
+            states=[
+                State(2, "open", BAD),
+                State(1, "half-open", PARTLY),
+                State(0, "closed", GOOD),
+            ],
+            width=24,
+            height=5,
         ),
         bands(
             "Pods ready, of those wanted",
