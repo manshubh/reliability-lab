@@ -3,7 +3,7 @@
 # no [project] of its own); each tool is a member in its own folder.
 
 [tool.uv.workspace]
-members = ["alert-sink", "budget", "dashboards", "gameday", "load", "repo-checks", "slos"]
+members = ["alert-sink", "budget", "dashboards", "gameday", "load", "repo-checks", "report", "slos"]
 
 [tool.uv]
 # Every member is installed into the shared environment, so `uv run` can
@@ -44,6 +44,7 @@ known-first-party = [
   "lab_dashboards",
   "lab_gameday",
   "lab_load",
+  "lab_report",
   "lab_slos",
   "repo_checks",
 ]
@@ -64,6 +65,8 @@ files = [
   "load/tests",
   "repo-checks/src",
   "repo-checks/tests",
+  "report/src",
+  "report/tests",
   "slos/src",
   "slos/tests",
 ]
@@ -84,5 +87,6 @@ testpaths = [
   "gameday/tests",
   "load/tests",
   "repo-checks/tests",
+  "report/tests",
   "slos/tests",
 ]

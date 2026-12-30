@@ -1,0 +1,32 @@
+/* The two lines differ in color and in how they are drawn, so nobody needs to tell colors apart. */
+:root { --line-1: #257de0; --line-2: #c2410c; }
+@media (prefers-color-scheme: dark) {
+  :root { --line-1: #5aa5f5; --line-2: #f0803c; }
+}
+.chart { margin: 1.5rem 0; }
+.chart figcaption { margin-bottom: .25rem; }
+.chart figcaption strong, .chart .note { display: block; }
+.chart .note { color: var(--warn); }
+.chart figcaption span:empty { display: none; }
+.chart .unit, .chart .key { color: var(--soft); font-size: .875rem; margin-right: 1rem; }
+.chart .key { white-space: nowrap; }
+.chart .key::before { content: ""; display: inline-block; width: 1.75rem; margin-right: .4rem;
+  vertical-align: middle; border-top: 2px solid var(--line-1); }
+.chart .key.line-2::before { border-top: 2px dashed var(--line-2); }
+/* The drawing keeps its size. On a phone it is moved sideways, and its caption stays. */
+.chart .scroll { overflow-x: auto; }
+.chart svg { display: block; }
+/* A rim in the color of the card, so that a word can be read where a line runs through it. */
+.chart text { fill: var(--ink); font: 12px system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
+.chart path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.chart .fault { fill: var(--shade); }
+.chart .grid { stroke: var(--line); }
+.chart .mark { stroke: var(--soft); }
+/* Dotted where nothing was held against it, and solid where a check looked. */
+.chart .limit { stroke: var(--ink); stroke-dasharray: 1 4; }
+.chart .judged { stroke: var(--ink); stroke-width: 2.5; }
+.chart .line { stroke-width: 2; }
+.chart .line-1 { stroke: var(--line-1); }
+.chart .line-2 { stroke: var(--line-2); stroke-dasharray: 5 5; }
+.chart .peak { fill: var(--ink); stroke: var(--card); stroke-width: 2; }
