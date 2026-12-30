@@ -18,12 +18,13 @@ import (
 
 // riverLogger is the logger River logs with: ours, but at warn and above
 // unless LOG_LEVEL is debug. River logs every failed attempt at info, with
-// its error. Measured during a payments outage, with orders arriving at 5 a
-// second: 1,964 such lines in 2 minutes, over three for every order, as
-// each job failed and was retried. The failures are counted (job_attempts_total and
-// the calls' status codes), River keeps each attempt's error in the job's
-// row, and the worker warns about failed charges itself, at a bounded rate
-// and with their trace IDs (see chargeFailures).
+// its error. Measured during a payments outage, without the breaker and with
+// orders arriving at 5 a second: 1,964 such lines in 2 minutes, over three for
+// every order, as each job failed and was retried. The failures are counted
+// (job_attempts_total and the calls' status codes), River keeps the error of
+// each attempt that it counted in the job's row, and the worker warns about
+// failed charges itself, at a bounded rate and with their trace IDs (see
+// chargeFailures).
 func riverLogger(log *slog.Logger, level slog.Level) *slog.Logger {
 	if level <= slog.LevelDebug {
 		return log

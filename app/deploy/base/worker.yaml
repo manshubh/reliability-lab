@@ -71,6 +71,12 @@ spec:
               value: /etc/orders-db-ca/ca.crt
             - name: PAYMENTS_URL
               value: http://payments-sim:8080
+            # Stops the calls to payments-sim while it doesn't answer. The
+            # default, written down because `make gameday` switches it off
+            # for an experiment, and only a variable that is here can be
+            # switched. Without the quotes, YAML would read on as true.
+            - name: BREAKER
+              value: "on"
           volumeMounts:
             - name: orders-db-ca
               mountPath: /etc/orders-db-ca

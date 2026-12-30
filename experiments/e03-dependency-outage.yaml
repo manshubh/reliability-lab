@@ -30,3 +30,7 @@ abort_if:
   # Lower than elsewhere: browsing has nothing to do with payments. If it suffers, the
   # failure is spreading, and that is all there is to learn.
   - {slo: browse-availability, burn_above: 10, for: 30s}
+variants:
+  # Every failed order is tried again on top of the new ones, so payments is called more
+  # often than before the fault, not less.
+  - {id: breaker-off, set: {worker: {BREAKER: "off"}}, expect_failing: [breaker-limits-calls]}

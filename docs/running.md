@@ -201,7 +201,7 @@ make gameday EXP=e03 QUIET=2    # a quick try, which proves nothing
 make report RUN=evidence/<run>  # what came out, as a page to read
 ```
 
-An experiment can have variants: the same experiment with one of the app's protections switched off, to show that a check notices when it is missing. `VARIANT=` names the one to run. None of the four files has any yet.
+An experiment can have variants: the same experiment with one of the app's protections switched off, to show that a check notices when it is missing. `VARIANT=` names the one to run. The outage of the payments has one, `make gameday EXP=e03 VARIANT=breaker-off`: without [its circuit breaker](app.md#the-services), the worker goes on calling a service that doesn't answer.
 
 ### What it does, and how long it takes
 
@@ -230,7 +230,7 @@ To try something out, `QUIET=2` waits for 2 clean minutes only (1 to 11 are poss
 | `skipped` | Nothing was broken, because the lab wasn't clean to begin with. | fails |
 | `error` | Nobody knows: a step failed, a check got no answer, somebody stopped it, or the lab wasn't put back. That says nothing about how the lab copes. | fails |
 
-None of the four files expects a failure yet, so `xfail` and `xpass` can't come up.
+None of the four files names a weakness, so `xfail` and `xpass` come up only with `VARIANT=`.
 
 - **A line that begins with "Look:"** changes no verdict, but somebody should read it. It says that the run was only a try, for example, or that a container died that the experiment had left alone.
 - **The command also fails if something went wrong beside the experiments:** some evidence wasn't kept, the traffic wasn't sent as planned, the last sweep failed, or a kept file names you, your machine or your home folder, which nobody should publish. The last lines on the screen say what it was, and so does `results.json`.

@@ -406,7 +406,7 @@ def test_a_journal_of_another_run() -> None:
     )
     assert decide(NO_BREAKER, None, PLAYED["breaker-off"]).verdict == "error"
     assert decide(NO_BREAKER, "breaker-off", PLAYED[None]).verdict == "error"
-    assert decide(OUTAGE, "breaker-off", PLAYED["breaker-off"]).reason == (
+    assert decide(outage(variants=[]), "breaker-off", PLAYED["breaker-off"]).reason == (
         "e03-dependency-outage has no variant 'breaker-off'. Its variants: none"
     )
 

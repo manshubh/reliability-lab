@@ -14,12 +14,6 @@ ROOT = Path(__file__).parents[3]
 NAMES = read_names(ROOT / "reliability/slos", ROOT / "reliability/alerts", ROOT / "app/deploy/base")
 FILE = (ROOT / "experiments/e03-dependency-outage.yaml").read_text()
 
-# Any variable that the worker has will do: this lab isn't there to notice.
-VARIANT = """
-variants: [
-    {id: unprotected, set: {worker: {LOG_LEVEL: error}}, expect_failing: [breaker-limits-calls]}
-]
-"""
 KNOWN_WEAKNESS = """
 known_weakness:
     issue: https://github.com/example/lab/issues/1
@@ -57,28 +51,32 @@ def no_repair(fakes: Fakes) -> None:
 
 
 @pytest.mark.parametrize(
-    ("happens", "more", "verdict", "reason"),
+    ("happens", "more", "variant", "verdict", "reason"),
     [
-        (nothing, "", "pass", "all 11 checks held"),
-        (too_many_calls, "", "fail", "breaker-limits-calls"),
-        (an_abort, "", "fail", "burned at 60.0 over the last 30s"),
-        (too_many_calls, KNOWN_WEAKNESS, "xfail", "breaker-limits-calls"),
-        (nothing, KNOWN_WEAKNESS, "xpass", "all 11 checks held"),
-        (too_many_calls, VARIANT, "xfail", "breaker-limits-calls"),
-        (nothing, VARIANT, "xpass", "should have failed"),
-        (an_unexpected_alert, VARIANT, "fail", "breaker-limits-calls should have failed"),
-        (no_clean_minutes, "", "skipped", "an alert is on"),
-        (no_repair, "", "error", "not put back"),
-        (a_silent_prometheus, "", "error", "Prometheus doesn't answer"),
+        (nothing, "", None, "pass", "all 11 checks held"),
+        (too_many_calls, "", None, "fail", "breaker-limits-calls"),
+        (an_abort, "", None, "fail", "burned at 60.0 over the last 30s"),
+        (too_many_calls, KNOWN_WEAKNESS, None, "xfail", "breaker-limits-calls"),
+        (nothing, KNOWN_WEAKNESS, None, "xpass", "all 11 checks held"),
+        (too_many_calls, "", "breaker-off", "xfail", "breaker-limits-calls"),
+        (nothing, "", "breaker-off", "xpass", "should have failed"),
+        (an_unexpected_alert, "", "breaker-off", "fail", "breaker-limits-calls should have failed"),
+        (no_clean_minutes, "", None, "skipped", "an alert is on"),
+        (no_repair, "", None, "error", "not put back"),
+        (a_silent_prometheus, "", None, "error", "Prometheus doesn't answer"),
     ],
 )
 def test_from_the_file_to_the_verdict(
-    tmp_path: Path, happens: Callable[[Fakes], None], more: str, verdict: str, reason: str
+    tmp_path: Path,
+    happens: Callable[[Fakes], None],
+    more: str,
+    variant: str | None,
+    verdict: str,
+    reason: str,
 ) -> None:
     file = tmp_path / "e03-dependency-outage.yaml"
     file.write_text(FILE + more)
     [experiment] = load(file, NAMES)
-    variant = "unprotected" if more == VARIANT else None
     fakes = Fakes()
     happens(fakes)
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -84,7 +86,8 @@ func newWorker(t *testing.T, paymentsURL string, vars map[string]string) *testWo
 	reg := prometheus.NewRegistry()
 	m := newMetrics(reg)
 	log := slog.New(slog.DiscardHandler)
-	w := &processOrder{pool: pool, payments: newPayments(s, telemetry.NewClientMetrics(reg)), metrics: m, failures: &chargeFailures{log: log}, log: log}
+	w := &processOrder{pool: pool, payments: newPayments(s, telemetry.NewClientMetrics(reg)), breaker: newBreaker(s, reg, log),
+		metrics: m, failures: &chargeFailures{log: log}, log: log}
 	cfg := jobConfig(s, log, w)
 	// Starts River's maintenance at once, rather than staggered over a few
 	// seconds as in production.
@@ -394,7 +397,8 @@ func TestACompletedOrderOnlyHasItsJobCompleted(t *testing.T) {
 }
 
 // When the charge fails, by a 503, a timeout or no answer at all, the
-// attempt fails, so River tries again later, and the order stays pending.
+// attempt fails, so River tries again later, and the order stays pending. The
+// breaker counts each of the three.
 func TestAFailedChargeLeavesTheOrderPending(t *testing.T) {
 	t.Parallel()
 	unavailable := newFakePayments(t, func(w http.ResponseWriter, _ *http.Request) bool {
@@ -442,13 +446,231 @@ func TestAFailedChargeLeavesTheOrderPending(t *testing.T) {
 			if got := logged.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, tt.want) || !strings.Contains(got, id.String()) {
 				t.Errorf("logged %q, want a warning with the order and %q", got, tt.want)
 			}
+			if n := w.worker.breaker.calls.Counts().ConsecutiveFailures; n != 1 {
+				t.Errorf("the breaker counted %d failures, want 1", n)
+			}
 		})
+	}
+}
+
+// refuses is a payments-sim that answers every charge with a 503 until it is
+// repaired, or for good if repaired is nil.
+func refuses(repaired *atomic.Bool) func(http.ResponseWriter, *http.Request) bool {
+	return func(w http.ResponseWriter, _ *http.Request) bool {
+		if repaired != nil && repaired.Load() {
+			return true
+		}
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return false
+	}
+}
+
+// workNew places n orders and works each once, by calling the worker directly.
+// It returns how many of their jobs failed, with payments-sim's 503, and how
+// many were put off.
+func (w *testWorker) workNew(t *testing.T, n int) (failed, putOff int) {
+	t.Helper()
+	for range n {
+		_, jobID := w.placeOrder(t, 100)
+		var snooze *rivertype.JobSnoozeError
+		switch err := w.work(w.running(t, jobID)); {
+		case errors.As(err, &snooze):
+			putOff++
+		case err != nil && strings.Contains(err.Error(), "payments-sim answered 503"):
+			failed++
+		default:
+			t.Fatalf("Work() = %v, want payments-sim's 503 or a snooze", err)
+		}
+	}
+	return failed, putOff
+}
+
+// breakerWith is a breaker with other times than the worker's own.
+func breakerWith(openFor, putOffMin, putOffMax time.Duration) *breaker {
+	s := settings{breaker: true, breakerOpenFor: openFor, putOffMin: putOffMin, putOffMax: putOffMax}
+	return newBreaker(s, prometheus.NewRegistry(), slog.New(slog.DiscardHandler))
+}
+
+// openTheBreaker makes as many charges fail as it takes, without a job.
+func (w *testWorker) openTheBreaker() {
+	for range failuresToOpen {
+		_, _ = w.worker.breaker.charge(context.Background(), func() (string, error) { return "", errNoAnswer })
+	}
+}
+
+// Once some charges in a row have failed, a job is put off: payments-sim isn't
+// called, the database isn't asked for the order, and the job keeps all its
+// attempts, and has no error. So is the job whose charge was the last of them.
+func TestAJobIsPutOffWhilePaymentsDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	payments := newFakePayments(t, refuses(nil))
+	w := newWorker(t, payments.url, nil)
+	// Open for an hour once it opens, so that this test may be slow.
+	w.worker.breaker = breakerWith(time.Hour, 5*time.Second, 15*time.Second)
+	if failed, putOff := w.workNew(t, failuresToOpen); failed != failuresToOpen-1 || putOff != 1 {
+		t.Fatalf("%d jobs failed and %d were put off, want all failed but the last", failed, putOff)
+	}
+
+	var logged strings.Builder
+	w.worker.failures = &chargeFailures{log: slog.New(slog.NewTextHandler(&logged, nil))}
+	id, jobID := w.placeOrder(t, 100)
+	job := &river.Job[orderjobs.ProcessOrder]{JobRow: &rivertype.JobRow{ID: jobID}, Args: orderjobs.ProcessOrder{OrderID: id}}
+	queries := w.pool.Stat().AcquireCount()
+	var snooze *rivertype.JobSnoozeError
+	if err := w.work(job); !errors.As(err, &snooze) {
+		t.Fatalf("Work() = %v, want River's snooze", err)
+	}
+	if n := w.pool.Stat().AcquireCount() - queries; n != 0 {
+		t.Errorf("the worker took a connection %d time(s) for a job it put off, want none", n)
+	}
+
+	// Now with River, and with no other job for it to take.
+	if _, err := w.db.Exec(context.Background(), "DELETE FROM river_job WHERE id <> $1", jobID); err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := w.jobs.client.Subscribe(attemptEvents...)
+	defer cancel()
+	began := time.Now()
+	w.jobs.start()
+	select {
+	case e := <-events:
+		if e.Kind != river.EventKindJobSnoozed || e.Job.State != rivertype.JobStateScheduled || e.Job.Attempt != 0 || len(e.Job.Errors) != 0 {
+			t.Errorf("event %s: state %s, attempt %d, errors %v; want it snoozed: scheduled, attempt 0, no error",
+				e.Kind, e.Job.State, e.Job.Attempt, e.Job.Errors)
+		}
+		if at := e.Job.ScheduledAt; at.Sub(began) < 5*time.Second || time.Until(at) > 15*time.Second {
+			t.Errorf("the job comes back %s after the start and %s from now, want 5 to 15 s after it was put off", at.Sub(began), time.Until(at))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the job wasn't put off within 30 s")
+	}
+	if n := len(payments.received()); n != failuresToOpen {
+		t.Errorf("payments got %d charges, want only the %d that opened the breaker", n, failuresToOpen)
+	}
+	if got := w.order(t, id); got.status != "pending" {
+		t.Errorf("order status = %s, want pending", got.status)
+	}
+	if logged.Len() != 0 {
+		t.Errorf("logged %q for a charge that wasn't tried, want nothing", logged.String())
+	}
+	waitFor(t, func() bool { return testutil.ToFloat64(w.metrics.attempts.WithLabelValues("snoozed")) == 1 })
+}
+
+// A lone order in an outage is always the one that finds out whether
+// payments-sim is back. It has one attempt left, and fails again and again
+// without losing it: each time, the failure is logged and the call counted, and
+// the job is put off. Once payments-sim is back, it completes.
+func TestAnOutageDoesNotUseUpTheLastAttempt(t *testing.T) {
+	t.Parallel()
+	var repaired atomic.Bool
+	payments := newFakePayments(t, refuses(&repaired))
+	w := newWorker(t, payments.url, nil)
+	w.worker.breaker = breakerWith(300*time.Millisecond, 100*time.Millisecond, 500*time.Millisecond)
+	w.openTheBreaker()
+	var logged strings.Builder
+	w.worker.failures = &chargeFailures{log: slog.New(slog.NewTextHandler(&logged, nil))}
+	id, jobID := w.placeOrder(t, 100)
+	if _, err := w.db.Exec(context.Background(), "UPDATE river_job SET attempt = max_attempts - 1 WHERE id = $1", jobID); err != nil {
+		t.Fatal(err)
+	}
+	w.jobs.start()
+	waitForUpTo(t, 30*time.Second, func() bool { return len(payments.received()) >= 3 })
+	repaired.Store(true)
+	waitForUpTo(t, 30*time.Second, func() bool { return w.completions(t) == 1 })
+	if got := w.order(t, id); got.status != "completed" {
+		t.Errorf("order status = %s, want completed", got.status)
+	}
+	for _, outcome := range []string{"discarded", "retried"} {
+		if n := testutil.ToFloat64(w.metrics.attempts.WithLabelValues(outcome)); n != 0 {
+			t.Errorf("%v attempt(s) were %s, want the failed ones put off", n, outcome)
+		}
+	}
+	w.jobs.stop() // so that nobody writes the log any more
+	if got := logged.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "payments-sim answered 503") {
+		t.Errorf("logged %q, want a warning with payments-sim's answer", got)
+	}
+}
+
+// The breaker can open between a job's look at it and its charge. Then the
+// charge is refused, and the job is put off all the same.
+func TestAJobIsPutOffWhenTheBreakerOpensMeanwhile(t *testing.T) {
+	t.Parallel()
+	payments := newFakePayments(t, refuses(nil))
+	w := newWorker(t, payments.url, nil)
+	w.worker.breaker = breakerWith(time.Hour, 5*time.Second, 15*time.Second)
+	var logged strings.Builder
+	w.worker.failures = &chargeFailures{log: slog.New(slog.NewTextHandler(&logged, nil))}
+	_, jobID := w.placeOrder(t, 100)
+	job := w.running(t, jobID)
+	// The job waits for the order's row, past its look at the breaker.
+	ctx := context.Background()
+	tx, err := w.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE orders"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() { done <- w.work(job) }()
+	waitFor(t, func() bool { return w.pool.Stat().AcquiredConns() == 1 })
+	w.openTheBreaker()
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var snooze *rivertype.JobSnoozeError
+	if err := <-done; !errors.As(err, &snooze) {
+		t.Errorf("Work() = %v, want River's snooze", err)
+	}
+	if n := len(payments.received()); n != 0 || logged.Len() != 0 {
+		t.Errorf("payments got %d charges, and the worker logged %q; want neither", n, logged.String())
+	}
+}
+
+// BREAKER=off: every job calls payments-sim, however many failed before it.
+func TestWithoutTheBreakerEveryJobCallsPayments(t *testing.T) {
+	t.Parallel()
+	payments := newFakePayments(t, refuses(nil))
+	w := newWorker(t, payments.url, map[string]string{"BREAKER": "off"})
+	const jobs = 2 * failuresToOpen
+	if failed, _ := w.workNew(t, jobs); failed != jobs || len(payments.received()) != jobs {
+		t.Errorf("payments got %d charges and %d jobs failed, want all %d", len(payments.received()), failed, jobs)
+	}
+}
+
+// The whole of an outage, with River running and the breaker's times cut
+// short: payments-sim refuses every charge, jobs are put off, and once it
+// answers again, every order completes.
+func TestOrdersSurviveAnOutage(t *testing.T) {
+	t.Parallel()
+	var repaired atomic.Bool
+	payments := newFakePayments(t, refuses(&repaired))
+	w := newWorker(t, payments.url, nil)
+	w.worker.breaker = breakerWith(300*time.Millisecond, 100*time.Millisecond, 500*time.Millisecond)
+	const orders = 30
+	for range orders {
+		w.placeOrder(t, 100)
+	}
+	w.jobs.start()
+	waitForUpTo(t, 30*time.Second, func() bool { return testutil.ToFloat64(w.metrics.attempts.WithLabelValues("snoozed")) >= orders })
+	if n := w.completions(t); n != 0 {
+		t.Fatalf("%d orders completed during the outage", n)
+	}
+
+	repaired.Store(true)
+	waitForUpTo(t, 30*time.Second, func() bool { return w.completions(t) == orders })
+	if w.worker.breaker.open() {
+		t.Error("the breaker is open after the outage")
+	}
+	if n := testutil.ToFloat64(w.metrics.attempts.WithLabelValues("discarded")); n != 0 {
+		t.Errorf("%v jobs were given up", n)
 	}
 }
 
 // At shutdown, a job still running once the soft stop's time is up is
 // cancelled and put back in the queue, available at once, with the attempt
-// not counted, so another worker picks it up where it would have retried.
+// not counted, so another worker picks it up where it would have retried. Nor
+// does the breaker count it: it says nothing about payments-sim.
 func TestAStopInterruptsAJobStillRunning(t *testing.T) {
 	t.Parallel()
 	arrived := make(chan struct{})
@@ -476,6 +698,9 @@ func TestAStopInterruptsAJobStillRunning(t *testing.T) {
 	}
 	if got := w.order(t, id); got.status != "pending" {
 		t.Errorf("order status = %s, want pending", got.status)
+	}
+	if c := w.worker.breaker.calls.Counts(); c.TotalFailures != 0 || c.TotalExclusions != 1 {
+		t.Errorf("the breaker counted %+v, want the charge left out, not failed", c)
 	}
 	waitFor(t, func() bool { return testutil.ToFloat64(w.metrics.attempts.WithLabelValues("interrupted")) == 1 })
 }
@@ -536,19 +761,28 @@ func TestLoadSettings(t *testing.T) {
 	env := config.FromLookup(func(string) (string, bool) { return "", false })
 	got := loadSettings(env)
 	want := settings{paymentsURL: "http://payments-sim:8080", chargeTimeout: 2 * time.Second, maxWorkers: 10,
-		jobTimeout: 10 * time.Second, rescueAfter: time.Minute, softStop: 10 * time.Second}
+		jobTimeout: 10 * time.Second, rescueAfter: time.Minute, softStop: 10 * time.Second,
+		breaker: true, breakerOpenFor: 10 * time.Second, putOffMin: 5 * time.Second, putOffMax: 15 * time.Second}
 	if err := env.Err(); err != nil || got != want {
 		t.Errorf("defaults = %+v, %v; want %+v", got, err, want)
 	}
 
+	off := map[string]string{"BREAKER": "off"}
+	env = config.FromLookup(func(k string) (string, bool) { v, ok := off[k]; return v, ok })
+	got = loadSettings(env)
+	want.breaker = false
+	if err := env.Err(); err != nil || got != want {
+		t.Errorf("with BREAKER=off: %+v, %v; want %+v", got, err, want)
+	}
+
 	vars := map[string]string{"PAYMENTS_URL": "payments-sim", "CHARGE_TIMEOUT": "10s", "MAX_WORKERS": "0",
-		"RESCUE_STUCK_JOBS_AFTER": "5s", "SOFT_STOP_TIMEOUT": "0s"}
+		"RESCUE_STUCK_JOBS_AFTER": "5s", "SOFT_STOP_TIMEOUT": "0s", "BREAKER": "no"}
 	env = config.FromLookup(func(k string) (string, bool) { v, ok := vars[k]; return v, ok })
 	loadSettings(env)
 	err := env.Err()
 	for _, want := range []string{"PAYMENTS_URL:", "CHARGE_TIMEOUT: must be positive and shorter than JOB_TIMEOUT",
 		"MAX_WORKERS: must be at least 1", "RESCUE_STUCK_JOBS_AFTER: must be longer than JOB_TIMEOUT",
-		"SOFT_STOP_TIMEOUT: must be positive"} {
+		"SOFT_STOP_TIMEOUT: must be positive", "BREAKER: \"no\" is not a boolean"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Err() = %v, want it to contain %q", err, want)
 		}
@@ -557,10 +791,15 @@ func TestLoadSettings(t *testing.T) {
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	waitForUpTo(t, 5*time.Second, cond)
+}
+
+func waitForUpTo(t *testing.T, atMost time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(atMost)
 	for !cond() {
 		if time.Now().After(deadline) {
-			t.Fatal("condition not met within 5s")
+			t.Fatalf("condition not met within %s", atMost)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

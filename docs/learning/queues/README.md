@@ -34,6 +34,14 @@ Trying again at once, thousands of times, keeps a struggling service down. So ea
 
 **In this lab:** the waits are about 1, 16, 81 and 256 seconds. After a two-minute outage, 392 of 600 orders completed within 90 seconds of the provider's return. The other 208 took 4 minutes 45 seconds, waiting for their next try ([`jobs.go`](../../../app/cmd/worker/jobs.go)).
 
+### Stop asking when nobody answers
+
+When the payment provider is down, the next charge will fail like the last one. Asking anyway keeps the workers busy with waiting, and a provider that is just getting up again meets a crowd. So count the failures, and after a few in a row, stop calling for a while. This is a **circuit breaker**. It *opens* and refuses every call. Now and then it lets a single one through, and when that one succeeds, it *closes* again.
+
+The price: for some seconds after the repair, nobody has noticed it yet. And a breaker is made for a provider that is gone. If only half of the calls fail, a few in a row fail by chance, and it refuses calls that would have succeeded. So it shouldn't open too easily.
+
+**In this lab:** `worker` stops after several failures in a row, for 10 seconds at a time ([`breaker.go`](../../../app/cmd/worker/breaker.go)). Until the provider is back, every order that comes up is put off for 5 to 15 seconds, and that doesn't count as one of its attempts. Not even for the one whose charge is let through and fails: in a quiet shop it would be the same order every time, and that one would soon be given up.
+
 ### Measure the queue from outside the worker
 
 If the worker reports the length of the queue, the number disappears when the worker dies, which is when you need it.
@@ -62,9 +70,11 @@ kubectl --context kind-lab -n app set env deployment/payments-sim ERROR_RATE=0
 1. A worker charged the card and died before saving it. What stops a second charge?
 2. Why does the shop keep its queue in the same database as its orders?
 3. Ten orders are waiting. Is that bad?
+4. The payments are down for a day, and a job may fail 25 times. Why isn't every order given up?
 
 ### Answers
 
 1. The second attempt sends the same key, so the provider returns the first charge instead of making another.
 2. So that one transaction can store both. With two systems, a crash in between leaves an order without a job, or a job without an order.
 3. You can't tell from the count. Look at the age of the oldest: half a second is a busy shop, five minutes is a problem.
+4. After several failures in a row, the circuit breaker opens. Until it closes again, jobs are put off, which costs them no attempt.

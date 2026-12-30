@@ -31,8 +31,9 @@ kubectl --context kind-lab --namespace app get deployments --output custom-colum
 sum by (code) (rate(http_client_requests_total{peer="payments-sim"}[1m]))
 ```
 
-- `503`, `timeout` or `error`: it refuses, is too slow, or can't be reached. No step here helps: get its owner. It stands for the payment provider.
-- Only `200`, or no line: go on.
+- `503`, `timeout` or `error`, and hardly any `200`: it refuses, is too slow, or can't be reached. The numbers may be tiny, as a worker that has seen several failures in a row calls it only every 10 seconds or so. No step here helps: get its owner. It stands for the payment provider.
+- `503`, `timeout` or `error`, and many `200`: only some charges fail. Get its owner, too. Meanwhile, `avg_over_time(circuit_breaker_state{state="open"}[2m])` says for which part of the last 2 minutes each worker called nobody. If it is `0.25` or more, the worker holds back too many orders that could be charged: step 5.
+- Only `200`, or no line: look at "Pending orders" on [Journeys](http://localhost:3000/d/lab-journeys). If it falls, or is near 0, the trouble is over, and only the end of the alert is late. If not, go on.
 
 3. **Does a session block the database?** Look three times, as a lock can come and go.
 
@@ -78,14 +79,22 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
 kubectl --context kind-lab --namespace app scale deployment/worker --replicas=4
 ```
 
-5. **Don't let the last orders wait.** One that failed several times is tried again minutes later. Once check 2 shows `200`, this has them all tried within seconds.
+5. **Charge without the circuit breaker,** but only while payments-sim answers a good part of the charges. The workers restart for it. Then look whether "Pending orders" falls.
+
+```sh
+kubectl --context kind-lab --namespace app set env deployment/worker BREAKER=off
+```
+
+Don't leave it off. Without it, an outage uses up the attempts of the waiting orders, and an order without any is never charged. When payments-sim is well again, or fails altogether, use `BREAKER=on`. `make up` does that, too.
+
+6. **Don't let the last orders wait.** One that failed several times is tried again minutes later. Once check 2 shows `200`, this has them all tried within seconds.
 
 ```sh
 kubectl --context kind-lab --namespace app exec service/orders-db-rw --container postgres -- psql orders -c "
   UPDATE river_job SET scheduled_at = now() WHERE state = 'retryable'"
 ```
 
-6. **Run `make up`** for what no other step repairs, such as a broken Service or route. It takes minutes, and brings back the repository's version: a bad one too.
+7. **Run `make up`** for what no other step repairs, such as a broken Service or route. It takes minutes, and brings back the repository's version: a bad one too.
 
 **It worked** when "Job attempts" on [Services](http://localhost:3000/d/lab-services) shows only `completed`, and "Pending orders" on [Journeys](http://localhost:3000/d/lab-journeys) falls to near 0. The panels show the last minute.
 

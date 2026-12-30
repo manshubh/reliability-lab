@@ -48,7 +48,8 @@ func newMetrics(reg prometheus.Registerer) *metrics {
 		attempts: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "job_attempts_total",
 			Help: "Attempts at a job that ended, by outcome: completed, retried (failed, to be tried again), " +
-				"discarded (failed for the last time), cancelled, snoozed, or interrupted by a shutdown (no attempt used).",
+				"discarded (failed for the last time), cancelled, snoozed (put off, as payments-sim doesn't " +
+				"answer; no attempt used), or interrupted by a shutdown (no attempt used).",
 		}, []string{"outcome"}),
 	}
 	// Every outcome is there from the start, at 0, so a rate of discarded

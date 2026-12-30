@@ -8,20 +8,12 @@ import pytest
 
 from lab_gameday import engine
 from lab_gameday.files import load, read_names
-from lab_gameday.model import Experiment, Variant
+from lab_gameday.model import Experiment
 from lab_gameday.translate import Json, translate
 
 ROOT = Path(__file__).parents[3]
 NAMES = read_names(ROOT / "reliability/slos", ROOT / "reliability/alerts", ROOT / "app/deploy/base")
 EXPERIMENTS = {e.id[:3]: e for e in load(ROOT / "experiments", NAMES)}
-BREAKER_OFF = Variant.model_validate(
-    {
-        "id": "breaker-off",
-        "set": {"worker": {"BREAKER": "off"}},
-        "expect_failing": ["breaker-limits-calls"],
-    }
-)
-WITH_VARIANT = EXPERIMENTS["e03"].model_copy(update={"variants": [BREAKER_OFF]})
 
 AFTER_THE_FAULT = ["watch", "repair", "is-gone", "recover"]
 
@@ -65,17 +57,17 @@ def test_a_crash_is_six_kills_and_each_is_verified() -> None:
 
 
 def test_a_variant_adds_its_steps_and_the_way_back() -> None:
-    run = translate(WITH_VARIANT, "breaker-off")
+    run = translate(EXPERIMENTS["e03"], "breaker-off")
     assert engine.problem(run) is None
     assert kinds(run)[:3] == ["look", "variant", "clean"]
     assert kinds(run, "rollbacks") == ["repair", "is-gone", "undo-variant"]
     assert arguments(run, "variant")[0]["variables"] == {"worker": {"BREAKER": "off"}}
-    assert "variant" not in kinds(translate(WITH_VARIANT))
+    assert "variant" not in kinds(translate(EXPERIMENTS["e03"]))
 
 
 def test_a_variant_that_is_not_there() -> None:
     with pytest.raises(ValueError, match=r"braker-off.*breaker-off"):
-        translate(WITH_VARIANT, "braker-off")
+        translate(EXPERIMENTS["e03"], "braker-off")
 
 
 @pytest.mark.parametrize("experiment", EXPERIMENTS.values(), ids=EXPERIMENTS)

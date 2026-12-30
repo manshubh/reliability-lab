@@ -28,21 +28,26 @@ var tracer = otel.Tracer("reliability-lab/app/cmd/worker")
 // database that every journey shares: a payments outage would become the
 // database's problem.
 //
-// So an attempt has three steps:
+// So an attempt has three steps, and doesn't begin while the breaker is open:
+// the job is put off, at the cost of no query and no attempt.
 //
 //  1. Read the order, with no transaction. Already completed? Then a run
 //     before this one completed it, and only the job is left to complete.
-//  2. Charge it, with nothing held, the order's ID as the Idempotency-Key.
+//  2. Charge it, with nothing held, the order's ID as the Idempotency-Key. The
+//     breaker may still refuse: it can have opened since, or be waiting for
+//     another charge to tell whether payments-sim is back.
 //  3. In one short transaction, mark the order completed with the charge's
 //     ID, if it is still pending, and complete the job. Both commit or
 //     neither does, so an order is never completed while its job is left to
 //     run again, nor the reverse.
 //
-// Every failure returns an error, and River tries the job again later.
+// Every failure returns an error, and River tries the job again later. While the
+// breaker isn't closed, a failed charge puts the job off, too.
 type processOrder struct {
 	river.WorkerDefaults[orderjobs.ProcessOrder]
 	pool     *pgxpool.Pool
 	payments *payments
+	breaker  *breaker
 	metrics  *metrics
 	failures *chargeFailures
 	log      *slog.Logger
@@ -59,6 +64,9 @@ func (w *processOrder) Work(ctx context.Context, job *river.Job[orderjobs.Proces
 	defer w.metrics.inProgress.Dec()
 	id := job.Args.OrderID
 
+	if w.breaker.open() {
+		return w.breaker.putOff()
+	}
 	status, amountCents, err := w.read(ctx, id)
 	if err != nil {
 		return fmt.Errorf("read order %s: %w", id, err)
@@ -69,9 +77,16 @@ func (w *processOrder) Work(ctx context.Context, job *river.Job[orderjobs.Proces
 		return nil
 	}
 
-	chargeID, err := w.payments.charge(ctx, id, amountCents)
+	chargeID, err := w.breaker.charge(ctx, func() (string, error) {
+		return w.payments.charge(ctx, id, amountCents)
+	})
 	if err != nil {
-		w.failures.record(ctx, id, job.Attempt, err)
+		if !errors.Is(err, errRefused) {
+			w.failures.record(ctx, id, job.Attempt, err)
+		}
+		if w.breaker.spares(err) {
+			return w.breaker.putOff()
+		}
 		return fmt.Errorf("charge order %s: %w", id, err)
 	}
 

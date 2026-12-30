@@ -17,6 +17,11 @@ type settings struct {
 	jobTimeout    time.Duration
 	rescueAfter   time.Duration
 	softStop      time.Duration
+	breaker       bool
+	// The breaker's times aren't variables, as nobody has a reason to change
+	// them in a running lab. They are here so that a test can.
+	breakerOpenFor       time.Duration
+	putOffMin, putOffMax time.Duration
 }
 
 // loadSettings reads the worker's settings. A bad value is reported through
@@ -44,6 +49,13 @@ type settings struct {
 //     may take to finish. River's default waits for them forever, which could
 //     outlast the pod's 30 s grace period. After it, River cancels them and
 //     puts them back in the queue, without counting the attempt.
+//   - BREAKER (on): whether the worker stops calling payments-sim while it
+//     doesn't answer (see breaker). It opens for 10 s, five times the
+//     CHARGE_TIMEOUT that finding out takes: long enough to make the calls
+//     few, short enough that an outage's end is noticed soon. A job is put off
+//     for 5 to 15 s. Less would mostly be in vain, as the breaker is still open
+//     then; more would only make the last orders wait longer once payments-sim
+//     is back. off is for experiments, to show what the breaker is good for.
 func loadSettings(env *config.Loader) settings {
 	s := settings{
 		paymentsURL:   env.String("PAYMENTS_URL", "http://payments-sim:8080"),
@@ -52,6 +64,11 @@ func loadSettings(env *config.Loader) settings {
 		jobTimeout:    env.Duration("JOB_TIMEOUT", 10*time.Second),
 		rescueAfter:   env.Duration("RESCUE_STUCK_JOBS_AFTER", time.Minute),
 		softStop:      env.Duration("SOFT_STOP_TIMEOUT", 10*time.Second),
+		breaker:       env.Bool("BREAKER", true),
+
+		breakerOpenFor: 10 * time.Second,
+		putOffMin:      5 * time.Second,
+		putOffMax:      15 * time.Second,
 	}
 	if u, err := url.Parse(s.paymentsURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		env.Invalid("PAYMENTS_URL", fmt.Sprintf("%q isn't an http:// or https:// URL with a host", s.paymentsURL))
