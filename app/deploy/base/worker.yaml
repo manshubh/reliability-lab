@@ -77,6 +77,12 @@ spec:
             # switched. Without the quotes, YAML would read on as true.
             - name: BREAKER
               value: "on"
+            # Chooses the wait after a failed charge at random, so that
+            # orders that failed together aren't all tried again together.
+            # The default, written down so that `make up` puts it back after
+            # someone has switched it off by hand. In quotes, as BREAKER is.
+            - name: RETRY_JITTER
+              value: "on"
           volumeMounts:
             - name: orders-db-ca
               mountPath: /etc/orders-db-ca

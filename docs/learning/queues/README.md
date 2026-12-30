@@ -30,9 +30,11 @@ So the work has to be safe to repeat, or **idempotent**. The usual way is a key:
 
 ### Wait longer after each failure
 
-Trying again at once, thousands of times, keeps a struggling service down. So each retry waits longer than the last. This is **backoff**. It has a cost too: after a long outage, some jobs are still waiting when the problem is long gone.
+Trying again at once, thousands of times, keeps a struggling service down. So each retry waits longer than the last. This is **backoff**. It has a cost too: after a long outage, some jobs are still waiting when the problem is long gone. So there should be a longest wait. And chance should choose each one, or the jobs that failed together all come back together. This is **jitter**.
 
-**In this lab:** the waits are about 1, 16, 81 and 256 seconds. After a two-minute outage, 392 of 600 orders completed within 90 seconds of the provider's return. The other 208 took 4 minutes 45 seconds, waiting for their next try ([`jobs.go`](../../../app/cmd/worker/jobs.go)).
+**In this lab:** left alone, River waits about 1, 16, 81 and 256 seconds. After a two-minute outage, 392 of 600 orders completed within 90 seconds of the provider's return. The other 208 took 4 minutes 45 seconds, waiting for their next try. So `worker` chooses the waits itself: up to 1 second after the first failure, then up to 2, 4, 8 and 16, and never more than 30 ([`retry.go`](../../../app/cmd/worker/retry.go)).
+
+Short waits have a price, too. A job that has used up its attempts is given up, and with these waits, River's usual 25 can be gone within minutes. So every order's job has 100 ([`orderjobs.go`](../../../app/internal/orderjobs/orderjobs.go)).
 
 ### Stop asking when nobody answers
 
@@ -59,7 +61,9 @@ kubectl --context kind-lab -n app exec orders-db-1 -c postgres -- \
   psql orders -c "select id, state, attempt, scheduled_at from river_job order by id desc limit 3"
 ```
 
-Send the same `curl` again: you get the same order, not a second one. Then repair the payments, and run the query until the job is `completed`:
+Run the query a few times. At first, `attempt` climbs: the job fails, waits for some seconds, and is tried again. After several failures in a row, a worker stops calling and only puts the job off. There are two workers, and each has to find out for itself. So after a few minutes, `attempt` doesn't grow any more, however long you wait. Between two tries, the job is `retryable` if its charge failed, and `scheduled` if it was put off. In both cases it is `available`, with a `scheduled_at` that is still to come, when it is due within 5 seconds.
+
+Send the same `curl` again: you get the same order, not a second one. Then repair the payments, and run the query until the job is `completed`, which should take half a minute or so:
 
 ```sh
 kubectl --context kind-lab -n app set env deployment/payments-sim ERROR_RATE=0
@@ -70,7 +74,7 @@ kubectl --context kind-lab -n app set env deployment/payments-sim ERROR_RATE=0
 1. A worker charged the card and died before saving it. What stops a second charge?
 2. Why does the shop keep its queue in the same database as its orders?
 3. Ten orders are waiting. Is that bad?
-4. The payments are down for a day, and a job may fail 25 times. Why isn't every order given up?
+4. The payments are down for a day. A job has 100 attempts, at most 30 seconds apart. Why isn't every order given up?
 
 ### Answers
 

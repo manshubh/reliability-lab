@@ -17,6 +17,7 @@ type settings struct {
 	jobTimeout    time.Duration
 	rescueAfter   time.Duration
 	softStop      time.Duration
+	retryJitter   bool
 	breaker       bool
 	// The breaker's times aren't variables, as nobody has a reason to change
 	// them in a running lab. They are here so that a test can.
@@ -49,6 +50,10 @@ type settings struct {
 //     may take to finish. River's default waits for them forever, which could
 //     outlast the pod's 30 s grace period. After it, River cancels them and
 //     puts them back in the queue, without counting the attempt.
+//   - RETRY_JITTER (on): whether a failed job waits for a random time before
+//     its next attempt, or, when off, always for the longest that it could have
+//     been (see retryPolicy). off is for whoever wants to see what the jitter
+//     is good for.
 //   - BREAKER (on): whether the worker stops calling payments-sim while it
 //     doesn't answer (see breaker). It opens for 10 s, five times the
 //     CHARGE_TIMEOUT that finding out takes: long enough to make the calls
@@ -64,6 +69,7 @@ func loadSettings(env *config.Loader) settings {
 		jobTimeout:    env.Duration("JOB_TIMEOUT", 10*time.Second),
 		rescueAfter:   env.Duration("RESCUE_STUCK_JOBS_AFTER", time.Minute),
 		softStop:      env.Duration("SOFT_STOP_TIMEOUT", 10*time.Second),
+		retryJitter:   env.Bool("RETRY_JITTER", true),
 		breaker:       env.Bool("BREAKER", true),
 
 		breakerOpenFor: 10 * time.Second,

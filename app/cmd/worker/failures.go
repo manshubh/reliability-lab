@@ -17,11 +17,11 @@ const warnEvery = 10 * time.Second
 //
 // The breaker leaves few charges to fail while payments-sim doesn't answer at
 // all: one every ten seconds or so. But if only some of them fail, it may stay
-// closed, and it can be switched off. Then a warning for each would be about 15
-// lines a second with orders arriving at 5 a second, all saying the same. None
-// at all would leave whoever is on call with a growing backlog and a silent
-// worker. The exact count is a metric, http_client_requests_total by code; the
-// warning says what the error is.
+// closed, and it can be switched off. Then a warning for each would be some 40
+// lines a second in the first two minutes of an outage, with orders arriving at
+// 5 a second, all saying the same. None at all would leave whoever is on call
+// with a growing backlog and a silent worker. The exact count is a metric,
+// http_client_requests_total by code; the warning says what the error is.
 type chargeFailures struct {
 	log *slog.Logger
 

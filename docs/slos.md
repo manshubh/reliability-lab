@@ -71,7 +71,7 @@ The times are Prometheus's own, worked out by its test tool for a system that ne
 
 - **Without `api`,** every journey fails, so three fast alerts rang, and three slow ones.
 - **A refused charge is tried again,** so few orders are late: one in 11 when 45% are refused, and one in 37 when 30% are. Those are burn rates of about 9 and 2.7.
-- **The worker has changed since.** It now stops calling a `payments-sim` that fails several charges in a row ([how](app.md#the-services)), so the three rows about it would look different today.
+- **The worker has changed since.** It tries a refused charge again within seconds, where it used to wait for 1, 16 and then 81 of them. And it stops calling a `payments-sim` that fails several charges in a row ([how](app.md#the-services)), so the three rows about it would look different today.
 - **The failover** made 42 requests fail, at most 1.8% of a journey's in 2 minutes.
 - **One alert rang for another reason.** When `payments-sim` was stopped, the laptop's disk happened to be slow for some minutes. So orders were slow to place, and `PlaceOrderLatencyFastBurn` rang too.
 

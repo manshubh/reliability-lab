@@ -638,6 +638,35 @@ func TestWithoutTheBreakerEveryJobCallsPayments(t *testing.T) {
 	}
 }
 
+// River waits as the worker's policy says, not by its own, and gives no job up
+// that has attempts left. This one has failed 60 times. By River's own count
+// that is over: it gives a job 25 attempts.
+func TestAJobThatFailedOftenIsTriedAgainSoon(t *testing.T) {
+	t.Parallel()
+	payments := newFakePayments(t, refuses(nil))
+	w := newWorker(t, payments.url, map[string]string{"RETRY_JITTER": "off"})
+	_, jobID := w.placeOrder(t, 100)
+	if _, err := w.db.Exec(context.Background(), "UPDATE river_job SET attempt = 60 WHERE id = $1", jobID); err != nil {
+		t.Fatal(err)
+	}
+	events, cancel := w.jobs.client.Subscribe(attemptEvents...)
+	defer cancel()
+	began := time.Now()
+	w.jobs.start()
+	select {
+	case e := <-events:
+		if e.Kind != river.EventKindJobFailed || e.Job.State != rivertype.JobStateRetryable || e.Job.Attempt != 61 || e.Job.MaxAttempts != 100 {
+			t.Errorf("event %s: state %s after attempt %d of %d; want it failed and retryable after 61 of 100",
+				e.Kind, e.Job.State, e.Job.Attempt, e.Job.MaxAttempts)
+		}
+		if at := e.Job.ScheduledAt; at.Sub(began) < 30*time.Second || time.Until(at) > 30*time.Second {
+			t.Errorf("the next attempt is %s after the start and %s from now, want 30 s after the failure", at.Sub(began), time.Until(at))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the job didn't fail within 30 s")
+	}
+}
+
 // The whole of an outage, with River running and the breaker's times cut
 // short: payments-sim refuses every charge, jobs are put off, and once it
 // answers again, every order completes.
@@ -762,27 +791,28 @@ func TestLoadSettings(t *testing.T) {
 	got := loadSettings(env)
 	want := settings{paymentsURL: "http://payments-sim:8080", chargeTimeout: 2 * time.Second, maxWorkers: 10,
 		jobTimeout: 10 * time.Second, rescueAfter: time.Minute, softStop: 10 * time.Second,
-		breaker: true, breakerOpenFor: 10 * time.Second, putOffMin: 5 * time.Second, putOffMax: 15 * time.Second}
+		retryJitter: true, breaker: true, breakerOpenFor: 10 * time.Second, putOffMin: 5 * time.Second, putOffMax: 15 * time.Second}
 	if err := env.Err(); err != nil || got != want {
 		t.Errorf("defaults = %+v, %v; want %+v", got, err, want)
 	}
 
-	off := map[string]string{"BREAKER": "off"}
+	off := map[string]string{"BREAKER": "off", "RETRY_JITTER": "off"}
 	env = config.FromLookup(func(k string) (string, bool) { v, ok := off[k]; return v, ok })
 	got = loadSettings(env)
-	want.breaker = false
+	want.breaker, want.retryJitter = false, false
 	if err := env.Err(); err != nil || got != want {
-		t.Errorf("with BREAKER=off: %+v, %v; want %+v", got, err, want)
+		t.Errorf("with both switched off: %+v, %v; want %+v", got, err, want)
 	}
 
 	vars := map[string]string{"PAYMENTS_URL": "payments-sim", "CHARGE_TIMEOUT": "10s", "MAX_WORKERS": "0",
-		"RESCUE_STUCK_JOBS_AFTER": "5s", "SOFT_STOP_TIMEOUT": "0s", "BREAKER": "no"}
+		"RESCUE_STUCK_JOBS_AFTER": "5s", "SOFT_STOP_TIMEOUT": "0s", "BREAKER": "no", "RETRY_JITTER": "10%"}
 	env = config.FromLookup(func(k string) (string, bool) { v, ok := vars[k]; return v, ok })
 	loadSettings(env)
 	err := env.Err()
 	for _, want := range []string{"PAYMENTS_URL:", "CHARGE_TIMEOUT: must be positive and shorter than JOB_TIMEOUT",
 		"MAX_WORKERS: must be at least 1", "RESCUE_STUCK_JOBS_AFTER: must be longer than JOB_TIMEOUT",
-		"SOFT_STOP_TIMEOUT: must be positive", "BREAKER: \"no\" is not a boolean"} {
+		"SOFT_STOP_TIMEOUT: must be positive",
+		"BREAKER: \"no\" is not a boolean", "RETRY_JITTER: \"10%\" is not a boolean"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Err() = %v, want it to contain %q", err, want)
 		}

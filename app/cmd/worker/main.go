@@ -15,8 +15,8 @@
 // DB_CONNECT_TIMEOUT (2s) and DB_PING_TIMEOUT (500ms) (see
 // internal/database), PAYMENTS_URL (http://payments-sim:8080),
 // CHARGE_TIMEOUT (2s), MAX_WORKERS (10), JOB_TIMEOUT (10s),
-// RESCUE_STUCK_JOBS_AFTER (1m), SOFT_STOP_TIMEOUT (10s) and BREAKER (on) (see
-// loadSettings), LOG_LEVEL (info), ADDR (:8080), SHUTDOWN_DELAY (5s) and
+// RESCUE_STUCK_JOBS_AFTER (1m), SOFT_STOP_TIMEOUT (10s), RETRY_JITTER (on) and
+// BREAKER (on) (see loadSettings), LOG_LEVEL (info), ADDR (:8080), SHUTDOWN_DELAY (5s) and
 // SHUTDOWN_TIMEOUT (20s).
 package main
 
@@ -86,7 +86,7 @@ func run() int {
 	log.Info("starting", "payments_url", settings.paymentsURL, "charge_timeout", settings.chargeTimeout.String(),
 		"max_workers", settings.maxWorkers, "job_timeout", settings.jobTimeout.String(),
 		"rescue_stuck_jobs_after", settings.rescueAfter.String(), "soft_stop_timeout", settings.softStop.String(),
-		"breaker", settings.breaker)
+		"retry_jitter", settings.retryJitter, "breaker", settings.breaker)
 	// No routes: the probes and /metrics are all the worker serves.
 	server := httpserver.New(serverConfig, log, reg, http.NewServeMux(), database.Check(pool), jobs.check())
 	server.OnShutdown(jobs.stop)

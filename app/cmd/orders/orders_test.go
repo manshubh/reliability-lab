@@ -152,16 +152,21 @@ func TestPlaceStoresTheOrderAndItsJobTogether(t *testing.T) {
 	}
 
 	// One job, for this order, written by the very transaction that wrote
-	// the order: rows inserted by one transaction share its ID, xmin.
+	// the order: rows inserted by one transaction share its ID, xmin. It has
+	// the attempts that this kind of job gets, not River's 25.
 	var kind, orderID string
+	var attempts int
 	var sameTransaction bool
-	if err := s.db.QueryRow(context.Background(), `SELECT j.kind, j.args->>'order_id', j.xmin::text = o.xmin::text
-		FROM river_job j, orders o WHERE o.id = $1`, o.ID).Scan(&kind, &orderID, &sameTransaction); err != nil {
+	if err := s.db.QueryRow(context.Background(), `SELECT j.kind, j.args->>'order_id', j.max_attempts, j.xmin::text = o.xmin::text
+		FROM river_job j, orders o WHERE o.id = $1`, o.ID).Scan(&kind, &orderID, &attempts, &sameTransaction); err != nil {
 		t.Fatal(err)
 	}
 	if kind != "process_order" || orderID != o.ID.String() || !sameTransaction || s.jobs(t) != 1 {
 		t.Errorf("job: kind %q, order_id %q, same transaction %v, %d job(s); want one process_order job for %s from the same transaction",
 			kind, orderID, sameTransaction, s.jobs(t), o.ID)
+	}
+	if attempts != 100 {
+		t.Errorf("the job has %d attempts, want 100", attempts)
 	}
 }
 

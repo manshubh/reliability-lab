@@ -41,9 +41,11 @@ type charger struct {
 //     fewer.
 //   - IDEMPOTENCY_TTL (1h): how long a key is remembered at most. The worker
 //     charges again only when a job runs again: rescued from a dead worker
-//     after a minute, or retried after its own errors, 1 s, 16 s, 81 s, 256
-//     s, 625 s and 1296 s after each failure (River's backoff). An hour
-//     covers those six retries, 38 minutes in all.
+//     after a minute, or retried after its own errors, 30 s after each at
+//     most. An hour covers all 100 attempts that an order gets: the waits
+//     between them add up to 48 minutes at most. It doesn't cover an outage
+//     of over an hour that begins between a charge and its answer, as the
+//     worker puts the job off for as long as that lasts.
 func loadCharger(env *config.Loader) *charger {
 	c := &charger{
 		latency:   env.Duration("LATENCY", 50*time.Millisecond),

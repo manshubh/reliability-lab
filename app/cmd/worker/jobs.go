@@ -18,9 +18,10 @@ import (
 
 // riverLogger is the logger River logs with: ours, but at warn and above
 // unless LOG_LEVEL is debug. River logs every failed attempt at info, with
-// its error. Measured during a payments outage, without the breaker and with
-// orders arriving at 5 a second: 1,964 such lines in 2 minutes, over three for
-// every order, as each job failed and was retried. The failures are counted
+// its error. Measured during a payments outage, with orders arriving at 5 a
+// second: 1,964 such lines in 2 minutes, over three for every order, as each
+// job failed and was retried. That was without the breaker, and with River's
+// own waits between two attempts, which are longer. The failures are counted
 // (job_attempts_total and the calls' status codes), River keeps the error of
 // each attempt that it counted in the job's row, and the worker warns about
 // failed charges itself, at a bounded rate and with their trace IDs (see
@@ -53,15 +54,9 @@ func (h atLeast) WithGroup(name string) slog.Handler {
 // jobConfig is how the worker's River client works jobs: worker's on the
 // default queue, the queue orders puts them on.
 //
-// Attempts and retries stay River's: a job that fails is tried again up to
-// 25 times in all, each after a longer wait, attempt⁴ seconds (1 s, 16 s, 81
-// s, 256 s, 625 s, ...), then discarded, which leaves its order pending for
-// good. That backoff is far too slow to drain a backlog quickly after an
-// outage: once payments-sim is back, a job that had already failed four
-// times waits over four minutes for its next try. Measured after a 2-minute
-// payments outage, with orders arriving at 5 a second: 392 of the 600 orders
-// completed within 90 s of payments-sim's return, and the other 208 only
-// 4 minutes 45 s after it.
+// A job that fails is tried again after a wait that retryPolicy chooses, until
+// it has used up the attempts that orders gave it. Then River discards it,
+// which leaves its order pending for good.
 func jobConfig(s settings, log *slog.Logger, worker *processOrder) *river.Config {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, worker)
@@ -70,6 +65,7 @@ func jobConfig(s settings, log *slog.Logger, worker *processOrder) *river.Config
 		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: s.maxWorkers}},
 		Workers:              workers,
 		JobTimeout:           s.jobTimeout,
+		RetryPolicy:          retryPolicy{jitter: s.retryJitter},
 		RescueStuckJobsAfter: s.rescueAfter,
 		SoftStopTimeout:      s.softStop,
 	}
