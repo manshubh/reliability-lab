@@ -42,8 +42,17 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
 3. **Does `api` answer?** Compare "Errors by service" on [Services](http://localhost:3000/d/lab-services) with "Errors by journey" on [Journeys](http://localhost:3000/d/lab-journeys).
 
 - `api` is about as high as `browse`: it answers, and the database fails it. Get the database's owner.
-- `api` is near 0%, or has a gap: step 4.
+- `api` is near 0%, or has a gap: requests don't reach it. Go on.
 - All are at 0%: it is over.
+
+4. **Has `api` lost the database?** Each pod asks the database every 5 seconds, and gets no requests while the answer takes too long. It writes that down when it changes:
+
+```sh
+kubectl --context kind-lab --namespace app logs --selector app.kubernetes.io/name=api --prefix --tail=-1 --since=1h | grep -E '"(not ready|ready again)"'
+```
+
+- The last line of a pod says `not ready`, and names the `database`: get the database's owner. Leave the pods of `api` alone: new ones ask the same database, and have lost the catalog that these [have in memory](../app.md#the-catalog-in-memory).
+- No line, or the last ones say `ready again`: step 4.
 
 ## Mitigation
 
@@ -70,7 +79,7 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
   WHERE pid IN (SELECT unnest(pg_blocking_pids(pid)) FROM pg_stat_activity) AND pg_blocking_pids(pid) = '{}'"
 ```
 
-4. **Replace the pods of `api`.** If it doesn't help, those of the gateway.
+4. **Replace the pods of `api`.** Not while the database is slow: new pods have nothing in memory, and need it for every answer. If it doesn't help, replace those of the gateway.
 
 ```sh
 kubectl --context kind-lab --namespace app rollout restart deployment/api

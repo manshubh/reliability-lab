@@ -1,6 +1,6 @@
 # api: the public surface, behind the gateway's routes (routes.yaml). It
-# serves the catalog from the database and hands orders to the orders
-# service.
+# serves the catalog, from the database or from memory, and hands orders to
+# the orders service.
 #
 # The Deployment's name and selector are the ones the gateway's stand-in
 # had, before the real api replaced it: a selector can't change once a
@@ -71,6 +71,14 @@ spec:
               value: /etc/orders-db-ca/ca.crt
             - name: ORDERS_URL
               value: http://orders:8080
+            # Keeps the catalog's answers in memory, and gives out the old ones
+            # when the database is slow. "off" shows what that is good for: see
+            # the variant in experiments/e02-slow-dependency.yaml. Here even
+            # though it is the default: `make up` puts it back, and an
+            # experiment can only change a variable that it finds. In quotes,
+            # as YAML reads a bare on as true.
+            - name: STALE_CACHE
+              value: "on"
           volumeMounts:
             - name: orders-db-ca
               mountPath: /etc/orders-db-ca
@@ -104,6 +112,10 @@ spec:
           # throttled, and the gateway's p99 was 5 ms for browse and 9 ms for
           # place order. 100m throttled 0.2-0.5% of periods, and the slowest
           # requests suffered: k6's p99.9 rose from 7 ms to 185 ms.
+          #
+          # That was before the catalog was kept in memory. In a test, what
+          # the baseline load asks for took 1 MiB of heap, and a full cache
+          # 8 MiB at most (CACHE_MAX_ITEMS).
           resources:
             requests:
               cpu: 200m

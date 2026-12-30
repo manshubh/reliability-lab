@@ -201,7 +201,7 @@ make gameday EXP=e03 QUIET=2    # a quick try, which proves nothing
 make report RUN=evidence/<run>  # what came out, as a page to read
 ```
 
-An experiment can have variants: the same experiment with one of the app's protections switched off, to show that a check notices when it is missing. `VARIANT=` names the one to run. The outage of the payments has one, `make gameday EXP=e03 VARIANT=breaker-off`: without [its circuit breaker](app.md#the-services), the worker goes on calling a service that doesn't answer.
+An experiment can have variants: the same experiment with one of the app's protections switched off, to show that a check notices when it is missing. `VARIANT=` names the one to run. The outage of the payments has one, `make gameday EXP=e03 VARIANT=breaker-off`: without [its circuit breaker](app.md#the-services), the worker goes on calling a service that doesn't answer. So has the slow database, `make gameday EXP=e02 VARIANT=stale-cache-off`: without [the catalog in memory](app.md#the-catalog-in-memory), everyone who browses waits for the database.
 
 ### What it does, and how long it takes
 

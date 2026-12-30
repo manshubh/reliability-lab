@@ -46,9 +46,10 @@ func migrate(ctx context.Context, url string) error {
 // testAPI is api's routes, on a database of its own (or none, when url is
 // empty), calling orders at ordersURL.
 type testAPI struct {
-	routes http.Handler
-	db     *pgx.Conn
-	reg    *prometheus.Registry
+	routes  http.Handler
+	catalog *catalog
+	db      *pgx.Conn
+	reg     *prometheus.Registry
 }
 
 func newAPI(t *testing.T, url, ordersURL string, vars map[string]string) *testAPI {
@@ -74,10 +75,8 @@ func newAPI(t *testing.T, url, ordersURL string, vars map[string]string) *testAP
 	log := slog.New(slog.DiscardHandler)
 	reg := prometheus.NewRegistry()
 	m := telemetry.NewClientMetrics(reg)
-	a := &testAPI{
-		routes: routes(&catalog{pool: pool, timeout: s.requestTimeout, log: log}, newOrders(s, m, log)),
-		reg:    reg,
-	}
+	c := newCatalog(pool, s, reg, log)
+	a := &testAPI{routes: routes(c, newOrders(s, m, log)), catalog: c, reg: reg}
 	if !strings.Contains(url, "/none") {
 		db, err := pgx.Connect(context.Background(), url)
 		if err != nil {
@@ -436,15 +435,27 @@ func TestOrdersNotAnswering(t *testing.T) {
 func TestLoadSettings(t *testing.T) {
 	t.Parallel()
 	env := config.FromLookup(func(string) (string, bool) { return "", false })
-	if got, want := loadSettings(env), (settings{requestTimeout: 2 * time.Second, ordersURL: "http://orders:8080", ordersTimeout: 3 * time.Second}); got != want || env.Err() != nil {
+	want := settings{requestTimeout: 2 * time.Second, staleCache: true, ordersURL: "http://orders:8080", ordersTimeout: 3 * time.Second,
+		cache: cacheSettings{freshFor: 2 * time.Minute, patience: 100 * time.Millisecond, maxAge: time.Hour, maxItems: 20_000}}
+	if got := loadSettings(env); got != want || env.Err() != nil {
 		t.Errorf("defaults = %+v, %v; want %+v", got, env.Err(), want)
 	}
-	vars := map[string]string{"REQUEST_TIMEOUT": "0s", "ORDERS_URL": "orders:8080", "ORDERS_TIMEOUT": "-1s"}
+	vars := map[string]string{"REQUEST_TIMEOUT": "0s", "ORDERS_URL": "orders:8080", "ORDERS_TIMEOUT": "-1s", "STALE_CACHE": "of",
+		"CACHE_FRESH_FOR": "0s", "CACHE_PATIENCE": "2s", "CACHE_MAX_AGE": "-1s", "CACHE_MAX_ITEMS": "99"}
 	env = config.FromLookup(func(k string) (string, bool) { v, ok := vars[k]; return v, ok })
 	loadSettings(env)
-	for _, want := range []string{"REQUEST_TIMEOUT: must be positive", "ORDERS_URL:", "ORDERS_TIMEOUT: must be positive"} {
+	for _, want := range []string{"REQUEST_TIMEOUT: must be positive", "ORDERS_URL:", "ORDERS_TIMEOUT: must be positive",
+		`STALE_CACHE: "of" is not a boolean`, "CACHE_FRESH_FOR: must be positive", "CACHE_PATIENCE: 2s isn't shorter than REQUEST_TIMEOUT (0s)",
+		"CACHE_MAX_AGE: must be at least CACHE_FRESH_FOR", "CACHE_MAX_ITEMS: must be at least 100"} {
 		if err := env.Err(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Err() = %v, want it to contain %q", err, want)
 		}
+	}
+	// Nobody has patience, or an old answer, with the cache switched off.
+	vars = map[string]string{"REQUEST_TIMEOUT": "50ms", "STALE_CACHE": "off"}
+	env = config.FromLookup(func(k string) (string, bool) { v, ok := vars[k]; return v, ok })
+	loadSettings(env)
+	if err := env.Err(); err != nil {
+		t.Errorf("a timeout of 50ms without the cache: %v, want no complaint", err)
 	}
 }

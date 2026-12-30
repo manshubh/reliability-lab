@@ -71,7 +71,7 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
 kubectl --context kind-lab --namespace app set resources deployment/orders --requests=cpu=500m --limits=cpu=500m
 ```
 
-4. **Replace the pods of `orders`.** If it doesn't help, those of `api`.
+4. **Replace the pods of `orders`,** with the first command. If it doesn't help, look at [Services](http://localhost:3000/d/lab-services), panel "p99 latency by service". `orders` is still slow: it is the database, so get its owner. Leave the pods of `api` alone then: browsing is fast only because they have the catalog [in memory](../app.md#the-catalog-in-memory), and new ones don't. `orders` is fast: replace those of `api`.
 
 ```sh
 kubectl --context kind-lab --namespace app rollout restart deployment/orders

@@ -6,9 +6,11 @@
 
 Requests for the catalog work, but too many take too long. Fast burn: a large share is slow now. Slow burn: a smaller share has been slow for minutes, and the alert rings on for about 2 minutes after the repair. Errors don't count here: if [BrowseAvailability](BrowseAvailability.md) rings too, follow that first.
 
+`api` keeps the catalog [in memory](../app.md#the-catalog-in-memory), and answers from there when the database is slow. So a slow database alone hardly makes this ring. Either there is little in memory, as after a restart, or `api` or the gateway is slow.
+
 ## Who is affected
 
-Everyone who opens the catalog or an item. They wait for up to 2 seconds, and then get an error. Placing an order reads the same table, so it can be slow too.
+If `api` or the gateway is slow, everyone who opens the catalog or an item. If it is the database, those who ask for something that isn't in memory: they wait for up to 2 seconds, and then get an error. The others get an answer from memory, at once if it is less than 2 minutes old, and otherwise after 0.1 seconds at most. Its price can be up to an hour old. Placing an order needs the database, so it can be slow too.
 
 ## First checks
 
@@ -45,7 +47,12 @@ max by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="app", co
 ```
 
 - Above 0.1 (10%): step 3.
-- Below: step 4. Still slow: get the database's owner.
+- Below: go on.
+
+5. **Is the database slow for others too?** [Services](http://localhost:3000/d/lab-services), panel "p99 latency by service". `orders` keeps nothing in memory.
+
+- `orders` is slow too: get the database's owner. Leave the pods of `api` alone: new ones have nothing in memory, and would need the database for every answer.
+- Only `api` is slow, or none: step 4. Still slow: get the owner of `api`.
 
 ## Mitigation
 
@@ -71,7 +78,7 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
 kubectl --context kind-lab --namespace app set resources deployment/api --requests=cpu=500m --limits=cpu=500m
 ```
 
-4. **Replace the pods of `api`.** If it doesn't help, those of the gateway.
+4. **Replace the pods of `api`.** Not while the database is slow: new pods have nothing in memory, and need it for every answer. If it doesn't help, replace those of the gateway.
 
 ```sh
 kubectl --context kind-lab --namespace app rollout restart deployment/api
@@ -86,7 +93,15 @@ SEV2: look within 30 minutes, and get the owner of `api` after an hour without a
 
 ## Related experiments
 
-By hand, while `make baseline` runs. This locks a table for 0.8 seconds, over and over, for five minutes. `PlaceOrderLatency` rings too. Step 2 ends it early.
+By hand, while `make baseline` runs. With the catalog in memory, browsing would stay fast, so switch that off first:
+
+```sh
+kubectl --context kind-lab --namespace app set env deployment/api STALE_CACHE=off
+```
+
+Then wait for 10 minutes. Otherwise check 1 finds this change just before the trouble, takes it for the cause and sends you to step 1. That would only bring the memory back, and you would never meet the lock.
+
+This locks a table for 0.8 seconds, over and over, for five minutes. `PlaceOrderLatency` rings too. Step 2 ends it early.
 
 ```sh
 kubectl --context kind-lab --namespace app exec service/orders-db-rw --container postgres -- psql orders -c "
@@ -94,3 +109,11 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
     LOCK TABLE catalog_items IN ACCESS EXCLUSIVE MODE; PERFORM pg_sleep(0.8); COMMIT; PERFORM pg_sleep(0.2); COMMIT;
   END LOOP; END \$\$"
 ```
+
+Afterwards, switch the memory on again:
+
+```sh
+kubectl --context kind-lab --namespace app set env deployment/api STALE_CACHE=on
+```
+
+The other way round, `make gameday EXP=e02` makes the database slow for 3 minutes, and expects this alert to stay silent.

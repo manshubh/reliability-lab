@@ -37,3 +37,7 @@ alerts:
   - {alert: ViewOrderLatencySlowBurn, within: 3m, optional: true}
 abort_if:
   - {slo: browse-availability, burn_above: 50, for: 30s}
+variants:
+  # Without the answers in memory, browsing waits for the database. In two runs, 167
+  # and 172 of 7,042 answers took over 250 ms then. That is 2.4%, and 1% may.
+  - {id: stale-cache-off, set: {api: {STALE_CACHE: "off"}}, expect_failing: [browse-latency]}

@@ -67,7 +67,7 @@ kubectl --context kind-lab --namespace app exec service/orders-db-rw --container
   WHERE pid IN (SELECT unnest(pg_blocking_pids(pid)) FROM pg_stat_activity) AND pg_blocking_pids(pid) = '{}'"
 ```
 
-4. **Replace the pods of `orders`.** If it doesn't help, those of `api`.
+4. **Replace the pods of `orders`,** with the first command. If it doesn't help, those of `api`. Not while the database is slow: new ones have no catalog [in memory](../app.md#the-catalog-in-memory), so browsing would break too.
 
 ```sh
 kubectl --context kind-lab --namespace app rollout restart deployment/orders
