@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TextIO
 
-from lab_gameday import engine, results, steps
+from lab_gameday import engine, plan, results, steps
 from lab_gameday.evidence import look_for_private
 from lab_gameday.model import Experiment
 from lab_gameday.seams import Evidence, LabError, Seams
@@ -54,8 +54,7 @@ def game_day(
     somebody stopped it. 1: anything else. Which it was is in results.json.
     """
     with _only_one(), engine.Stops() as stops:
-        if (folder / ran_on.FILE).exists():
-            raise LabError(f"{folder} has a game day in it already: give it another LAB_RUN_ID")
+        plan.check_unused(folder)
         folder.mkdir(parents=True, exist_ok=True)
         limits = [
             step["provider"]["arguments"]["time_limit"]

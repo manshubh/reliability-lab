@@ -5,7 +5,8 @@ It has the names of the SLOs, the alerts and the services in it, as they are now
 knows less than `gameday validate`: that a limit can never be broken, for example, no
 schema can say.
 
-The results' is for whoever reads a run's results.json, and says what each number means.
+The other two are for whoever reads a run's plan.json or its results.json, and say what each
+number means.
 """
 
 import json
@@ -13,6 +14,7 @@ from typing import Any
 
 from lab_gameday.measures import MEASURES
 from lab_gameday.model import Experiment, Names
+from lab_gameday.plan import Plan
 from lab_gameday.results import Results
 
 
@@ -20,6 +22,7 @@ def files(names: Names) -> dict[str, str]:
     """What is in each of them, by the name of the file."""
     return {
         "experiment.schema.json": _written(_experiment(names)),
+        "plan.schema.json": _written(Plan.model_json_schema()),
         "results.schema.json": _written(Results.model_json_schema()),
     }
 

@@ -1,11 +1,11 @@
-"""Command line entry point: ``gameday validate | show | run | write-schemas | check-schemas``."""
+"""Command line: ``gameday validate | show | plan | run | write-schemas | check-schemas``."""
 
 import argparse
 import sys
 from functools import partial
 from pathlib import Path
 
-from lab_gameday import schema
+from lab_gameday import plan, schema
 from lab_gameday.files import ExperimentError, load, read_names
 from lab_gameday.model import Experiment, Names
 from lab_gameday.seams import LabError
@@ -37,21 +37,31 @@ def main(argv: list[str] | None = None) -> int:
         parents=[folders],
         help="print everything that an experiment would do, second by second, and do none of it",
     )
+    plan_day = commands.add_parser(
+        "plan",
+        parents=[folders],
+        help="print what a game day would run, in which groups, and about how long it takes, and "
+        "write it to plan.json",
+    )
     run = commands.add_parser(
         "run",
         parents=[folders],
         help="break the running lab as the experiments say, one after the other, put it back, "
         "and say what each of them showed",
     )
-    for command in (validate, show_run, run):
+    for command in (validate, show_run, plan_day, run):
         command.add_argument(
             "experiments", metavar="DIR", type=_folder, help="the folder of the experiment files"
         )
     show_run.add_argument("experiment", metavar="EXPERIMENT", help="its name, or e03 for short")
-    run.add_argument(
-        "experiment", metavar="EXPERIMENT", nargs="?", help="only this one; all, if left out"
-    )
-    for command in (show_run, run):
+    for command in (plan_day, run):
+        command.add_argument(
+            "experiment", metavar="EXPERIMENT", nargs="?", help="only this one; all, if left out"
+        )
+        command.add_argument(
+            "--evidence", metavar="DIR", type=Path, required=True, help="where the run's files go"
+        )
+    for command in (show_run, plan_day, run):
         command.add_argument("--variant", metavar="VARIANT", help="one of its variants")
         command.add_argument(
             "--quiet",
@@ -61,9 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         )
     run.add_argument(
         "--repository", metavar="DIR", type=_folder, required=True, help="the repository's folder"
-    )
-    run.add_argument(
-        "--evidence", metavar="DIR", type=Path, required=True, help="where the run's files go"
     )
     write_schemas = commands.add_parser(
         "write-schemas", parents=[folders], help="write the JSON Schemas into the folder DIR"
@@ -86,6 +93,10 @@ def main(argv: list[str] | None = None) -> int:
             case "show":
                 [(_, only)] = _runs(args, names)
                 print(show(only))
+            case "plan":
+                planned = plan.make(_runs(args, names))
+                file = plan.save(planned, args.evidence)
+                print(f"{plan.in_words(planned)}\nWritten to {file}")
             case "run":
                 runs = _runs(args, names)
                 # Only here: the other commands read files, and need nothing that asks a lab.

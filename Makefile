@@ -236,7 +236,7 @@ dashboards: | require-tools ## Write the Grafana dashboards' JSON from their cod
 alerts: | require-tools ## Write the Prometheus rules that warn when a promise is in danger, from the SLO files
 	$(PY) slos write-alerts ../reliability/slos ../reliability/alerts/slos.yaml
 
-schemas: | require-tools ## Write the schemas: of the experiment files, for an editor, and of a run's results
+schemas: | require-tools ## Write the schemas: of the experiment files, for an editor, and of a run's plan and its results
 	$(PY) gameday write-schemas ../schemas $(EXPERIMENT_NAMES)
 
 # Each check needs the pinned tools, whether it runs alone or as part of
@@ -371,6 +371,11 @@ show: | require-tools ## Print everything that an experiment would do, second by
 	@if [ -z "$$EXP" ]; then echo "Say which experiment: make show EXP=e03" >&2; exit 1; fi
 	@$(PY) gameday show ../experiments "$$EXP" --variant "$$VARIANT" --quiet "$$QUIET" $(EXPERIMENT_NAMES)
 
+# Files only, too. In a workflow, it also hands the groups to GitHub, to make a job for each.
+.PHONY: plan
+plan: | require-tools ## Print what a game day would run, in which groups, and about how long it takes, without doing it (evidence/<run>/plan.json; EXP=, VARIANT=, QUIET=)
+	@$(PY) gameday plan ../experiments "$$EXP" --variant "$$VARIANT" --quiet "$$QUIET" $(EXPERIMENT_NAMES) --evidence "$(CURDIR)/evidence/$(LAB_RUN_ID)"
+
 # exec, as for baseline: the runner gets the stop signal, and puts the lab back.
 .PHONY: gameday
 gameday: | require-tools ## Break the running lab as the experiments say, one after the other, put it back, and judge it (evidence/<run>/; EXP=e03 for one, VARIANT=, QUIET=2 for a quick try that proves nothing)
@@ -385,7 +390,6 @@ report: | require-tools ## Make a page of a game day that a stranger can read, a
 	if [ ! -d "$$run" ]; then echo "There is no $$run. Say which run: make report RUN=evidence/<run>" >&2; exit 1; fi; \
 	uv run --project tools --locked report "$$run" --slos reliability/slos --experiments experiments --template docs/postmortems/template.md
 
-plan: ## Write plan.json: the experiment groups to run
 status: ## Write the run summary; exit non-zero on red or yellow
 nightly: ## Run every nightly stage in order, like the nightly workflow
 
@@ -399,7 +403,7 @@ serve: ## Serve the built site on localhost
 
 # Targets that are planned but not built yet fail loudly, so nothing can
 # quietly depend on them.
-NOT_BUILT_YET := plan status nightly publish issues history site serve
+NOT_BUILT_YET := status nightly publish issues history site serve
 .PHONY: $(NOT_BUILT_YET)
 $(NOT_BUILT_YET):
 	@echo "make $@: not implemented yet" >&2

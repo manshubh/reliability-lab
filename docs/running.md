@@ -194,7 +194,8 @@ To write one, copy the file that comes closest. An editor that speaks YAML (VS C
 On a game day, a team breaks its own system on purpose, at a time that it has chosen, to see whether the system and its alerts do what they should. `make gameday` is that for the lab. It breaks the running lab as [the experiments](#the-experiments) say, one after the other, puts it back each time, and judges what happened.
 
 ```sh
-make show EXP=e03               # first: everything that this one would do, and what would stop it
+make plan                       # first: what a game day would run, and about how long it takes
+make show EXP=e03               # everything that this one would do, and what would stop it
 make gameday EXP=e03            # do it
 make gameday                    # do all of them, one after the other
 make gameday EXP=e03 QUIET=2    # a quick try, which proves nothing
@@ -216,6 +217,10 @@ First it [sweeps](#faults) the lab and starts the traffic of [the baseline load]
 7. **Repair it once more,** whatever happened. Usually, there is nothing left to do.
 
 **That takes 15 to 20 minutes for each experiment, 12 of them the clean ones,** and about 70 for all four. Why so many? The alerts for a slow burn look back over 12 minutes, so the failures of one experiment stay in their window for that long. If the next one began any sooner, an alert could ring for the last fault, or too early for the new one. The first one waits as long, since something may have failed before it.
+
+`make plan` says how long it would take, without a lab. It adds up what the files say: the clean minutes, the fault, the longest that a recovery may take, and a minute and a half for the rest. An experiment that fails can take longer, and so does one with a variant, as its restarts aren't counted.
+
+It also shows the groups. Each file names one, and the experiments of a group are run in the same lab. So a workflow can give each group a lab of its own, side by side: `plan.json` has the list of jobs for that, as GitHub reads it. None does that yet, and `make gameday` runs all groups in one lab.
 
 To try something out, `QUIET=2` waits for 2 clean minutes only (1 to 11 are possible). Such a run says that it is "a try, and no evidence", on the screen and in its results. In two such tries, on a laptop, the gateway was away for a minute. The alert came after 32 and 35 seconds, the gateway's pods were ready 11 seconds after the repair, and users were served as before 48 and 57 seconds after it.
 
@@ -251,6 +256,7 @@ Everything is in `evidence/<run>/`, which git ignores. A run is named after the 
 | --- | --- |
 | `results.json` | What came out of all experiments, for a program to read: `schemas/results.schema.json` explains each field. It also lists the alerts that none of them made ring, since nobody knows whether those work. |
 | `run.json` | [The commit and the machine](#what-it-ran-on). |
+| `plan.json` | What `make plan` said, for a program to read: `schemas/plan.schema.json` explains each field. It is in a folder of its own, unless `LAB_RUN_ID` was the same for both. |
 | `k6.json`, `k6.log` | k6's own numbers, and a line for each request that got no answer. |
 | `report.html` | [A page to read](#the-report), once `make report` has made it. |
 

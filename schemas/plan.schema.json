@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Written by `make schemas` from the code in tools/gameday. Never edit it.",
+  "$defs": {
+    "Group": {
+      "additionalProperties": false,
+      "description": "Experiments that are run one after the other, in one lab.",
+      "properties": {
+        "group": {
+          "title": "Group",
+          "type": "string"
+        },
+        "minutes": {
+          "description": "how long all of them take. Making the lab isn't in it",
+          "title": "Minutes",
+          "type": "number"
+        },
+        "experiments": {
+          "items": {
+            "$ref": "#/$defs/Planned"
+          },
+          "title": "Experiments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "group",
+        "minutes",
+        "experiments"
+      ],
+      "title": "Group",
+      "type": "object"
+    },
+    "Matrix": {
+      "additionalProperties": false,
+      "description": "A GitHub workflow's `strategy.matrix`, by way of `fromJSON`: a job for each group.",
+      "properties": {
+        "group": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Group",
+          "type": "array"
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "title": "Matrix",
+      "type": "object"
+    },
+    "Planned": {
+      "additionalProperties": false,
+      "description": "One experiment that would be run.",
+      "properties": {
+        "experiment": {
+          "title": "Experiment",
+          "type": "string"
+        },
+        "variant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "which protection would be off. null: none",
+          "title": "Variant"
+        },
+        "minutes": {
+          "description": "about how long it takes: its clean minutes, its fault, the longest that its file allows for a recovery, and a minute and a half for all the rest. One that fails can take longer. With a variant, two restarts come on top, to switch the protection off and on",
+          "title": "Minutes",
+          "type": "number"
+        }
+      },
+      "required": [
+        "experiment",
+        "variant",
+        "minutes"
+      ],
+      "title": "Planned",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What a game day would run.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "quiet_minutes": {
+      "description": "how many minutes have to be clean before anything is broken. With fewer than usual, it is a quick try and proves nothing",
+      "title": "Quiet Minutes",
+      "type": "integer"
+    },
+    "minutes": {
+      "description": "how long everything takes in one lab, group after group",
+      "title": "Minutes",
+      "type": "number"
+    },
+    "groups": {
+      "description": "in the order in which the files name them",
+      "items": {
+        "$ref": "#/$defs/Group"
+      },
+      "title": "Groups",
+      "type": "array"
+    },
+    "matrix": {
+      "$ref": "#/$defs/Matrix"
+    }
+  },
+  "required": [
+    "schema_version",
+    "quiet_minutes",
+    "minutes",
+    "groups",
+    "matrix"
+  ],
+  "title": "Plan",
+  "type": "object"
+}

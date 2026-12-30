@@ -42,7 +42,9 @@ def test_a_schema_that_was_changed_by_hand_is_refused(
     assert f"{written} isn't what the code makes" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("name", ["experiment.schema.json", "results.schema.json"])
+@pytest.mark.parametrize(
+    "name", ["experiment.schema.json", "plan.schema.json", "results.schema.json"]
+)
 def test_a_schema_that_is_gone_is_refused(written: Path, name: str) -> None:
     (written.parent / name).unlink()
     assert main(["check-schemas", str(written.parent), *FOLDERS]) == 1
