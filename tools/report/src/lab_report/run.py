@@ -1,4 +1,4 @@
-"""Read a game day's folder: what every chart is made from.
+"""Read a game day's folder: what every page is made from.
 
 The files are described where they are written (lab_gameday.results). Whatever is
 missing, damaged or can't be true is said in words, and the rest is read all the same:
@@ -21,8 +21,9 @@ from pydantic import ValidationError
 
 from lab_gameday.evidence import SERVICES, STATE
 from lab_gameday.measures import MEASURES
-from lab_gameday.model import Experiment, Fields
+from lab_gameday.model import Crash, Experiment, Fields
 from lab_gameday.results import FaultRecord, Result, Results, Timeline
+from lab_report.words import span
 from lab_slos.files import Slo, SloError
 from lab_slos.files import load as load_slos
 
@@ -146,6 +147,35 @@ def load(folder: Path, slos: Path, experiments: Path) -> Run:
             traceback.print_exception(error, file=sys.stderr)
             refused.append(Refused(name, f"It can't be told: {type(error).__name__}."))
     return Run(folder, results, whole, began, ended, shown, refused, promises, missing)
+
+
+def cut_short(shown: Shown) -> str | None:
+    """Say so if less was done to the lab than was planned. None: no, or nobody knows."""
+    if shown.fault is None or shown.result.timeline.broke is None:
+        return None
+    fault, lasted, instead = shown.fault.fault, lasting(shown), None
+    # It takes a moment to break something, and to repair it.
+    if lasted is not None and lasted < fault.duration - 5:
+        instead = f"{span(lasted)} instead of {span(fault.duration)}"
+    if isinstance(fault, Crash):
+        done, planned = kills(shown.fault), int(fault.duration // fault.every)
+        if done < planned:
+            said = f"It was cut short: {done} of {planned} kills were done"
+            return f"{said}, in {instead}." if instead else f"{said}."
+    return f"It was cut short: it lasted {instead}." if instead else None
+
+
+def kills(fault: FaultRecord) -> int:
+    """How many of a crash's kills were done, and not only planned."""
+    return sum(step.ok is True for step in fault.broke)
+
+
+def lasting(shown: Shown) -> float | None:
+    """For how many seconds the lab was broken. None: nobody knows."""
+    broke, repaired = shown.result.timeline.broke, shown.result.timeline.repaired
+    if broke is None or repaired is None or shown.contradictions:
+        return None
+    return _seconds(broke, repaired)
 
 
 # The run

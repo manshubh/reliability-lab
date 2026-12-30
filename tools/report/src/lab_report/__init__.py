@@ -1,1 +1,1 @@
-"""Draw what a game day measured, for whoever wasn't there."""
+"""Tell what a game day showed: a page for whoever wasn't there."""

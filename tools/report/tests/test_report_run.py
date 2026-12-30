@@ -11,7 +11,7 @@ import pytest
 from lab_gameday.fakes import Fakes, hang, refuse
 from lab_gameday.translate import Json
 from lab_report.fakes import FAST, SLOW, Bundle, nothing, rang, too_many_calls
-from lab_report.run import ReportError, Run, load
+from lab_report.run import ReportError, Run, cut_short, lasting, load
 
 ROOT = Path(__file__).parents[3]
 SLOS, EXPERIMENTS = ROOT / "reliability/slos", ROOT / "experiments"
@@ -171,6 +171,13 @@ def test_what_cannot_all_be_true(
     assert said in " ".join(shown.contradictions)
     [other] = [shown for shown in run.shown if shown.folder.name != name]
     assert other.contradictions == []
+
+
+def test_a_length_out_of_times_that_cannot_be_true_is_not_told(folder: Path) -> None:
+    change = a_moment("repaired", "2026-09-22T08:00:00Z")
+    [gateway, outage] = read(changed(folder, GATEWAY, change, both=True)).shown
+    assert (lasting(gateway), cut_short(gateway)) == (None, None)
+    assert lasting(outage) == 180
 
 
 def test_two_files_that_tell_two_stories(folder: Path) -> None:

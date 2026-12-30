@@ -376,8 +376,16 @@ show: | require-tools ## Print everything that an experiment would do, second by
 gameday: | require-tools ## Break the running lab as the experiments say, one after the other, put it back, and judge it (evidence/<run>/; EXP=e03 for one, VARIANT=, QUIET=2 for a quick try that proves nothing)
 	@cd tools && exec uv run --locked gameday run ../experiments "$$EXP" --variant "$$VARIANT" --quiet "$$QUIET" $(EXPERIMENT_NAMES) --repository "$(CURDIR)" --evidence "$(CURDIR)/evidence/$(LAB_RUN_ID)"
 
+# Without RUN, the folder that `make gameday` writes to under the same LAB_RUN_ID, so a
+# workflow has to name its run only once. Never "the newest one": which one that was would
+# be a guess. Taken from the environment, as MINUTES is.
+.PHONY: report
+report: | require-tools ## Make a page of a game day that a stranger can read, without the lab (RUN=evidence/<run>)
+	@run="$${RUN:-evidence/$$LAB_RUN_ID}"; \
+	if [ ! -d "$$run" ]; then echo "There is no $$run. Say which run: make report RUN=evidence/<run>" >&2; exit 1; fi; \
+	uv run --project tools --locked report "$$run" --slos reliability/slos --experiments experiments
+
 plan: ## Write plan.json: the experiment groups to run
-report: ## Build the results file, report and trends from evidence
 status: ## Write the run summary; exit non-zero on red or yellow
 nightly: ## Run every nightly stage in order, like the nightly workflow
 
@@ -391,7 +399,7 @@ serve: ## Serve the built site on localhost
 
 # Targets that are planned but not built yet fail loudly, so nothing can
 # quietly depend on them.
-NOT_BUILT_YET := plan report status nightly publish issues history site serve
+NOT_BUILT_YET := plan status nightly publish issues history site serve
 .PHONY: $(NOT_BUILT_YET)
 $(NOT_BUILT_YET):
 	@echo "make $@: not implemented yet" >&2

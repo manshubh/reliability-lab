@@ -198,6 +198,7 @@ make show EXP=e03               # first: everything that this one would do, and 
 make gameday EXP=e03            # do it
 make gameday                    # do all of them, one after the other
 make gameday EXP=e03 QUIET=2    # a quick try, which proves nothing
+make report RUN=evidence/<run>  # what came out, as a page to read
 ```
 
 An experiment can have variants: the same experiment with one of the app's protections switched off, to show that a check notices when it is missing. `VARIANT=` names the one to run. None of the four files has any yet.
@@ -251,6 +252,7 @@ Everything is in `evidence/<run>/`, which git ignores. A run is named after the 
 | `results.json` | What came out of all experiments, for a program to read: `schemas/results.schema.json` explains each field. It also lists the alerts that none of them made ring, since nobody knows whether those work. |
 | `run.json` | [The commit and the machine](#what-it-ran-on). |
 | `k6.json`, `k6.log` | k6's own numbers, and a line for each request that got no answer. |
+| `report.html` | [A page to read](#the-report), once `make report` has made it. |
 
 And in a folder for each experiment, such as `e03-dependency-outage/`:
 
@@ -266,6 +268,31 @@ And in a folder for each experiment, such as `e03-dependency-outage/`:
 | `cluster-state.json` | The nodes, the pods and what runs them, at the start and at the end. |
 
 To see the graphs of an experiment again, without a lab: `make open-baseline RUN=evidence/<run>/<experiment>`.
+
+### The report
+
+```sh
+make report RUN=evidence/<run>
+```
+
+This makes one page of a run, `evidence/<run>/report.html`. It is for somebody who wasn't there and doesn't know the lab. It needs neither the lab nor a network, so you can make it months later, and send it to anybody as one file. The same evidence always gives the same page, until the code or an SLO file changes.
+
+How to read it, from the top:
+
+1. **The first lines** say how many experiments passed, who felt what was broken, and what didn't go as expected. That is all there is to know if you have half a minute. "Passed" means that it went as expected, and not that nobody noticed.
+2. **What limits these numbers** comes before the numbers: the machine, whether it was only a quick try, what wasn't committed, and what is missing.
+3. **A card for each experiment** says what was broken, what was expected and what came out. The checks that failed are on top, each with its limit and what was measured. The ones that held are behind a click, and so are their charts.
+4. **The timeline** counts from the break. Every time is there twice: since then, and as UTC, to find it in the logs.
+5. **The charts** show the users' count next to the gateway's. When the two part, believe the users: [a gateway that is gone counts nothing](#what-the-users-saw-and-what-the-gateway-saw). They are drawn as things are counted today. If a check counted something else when the run was made, the page says so, and the verdict stays the run's.
+6. **The error budget** says how much of [a month's budget](slos.md#from-a-promise-to-an-alert) this one failure used. No check judges that. It is there to compare a failure of three minutes with a month.
+7. **The alerts that no experiment has rung** are at the end. Whether those work, nobody has seen yet.
+
+Two things look like mistakes, and aren't. After an outage of payments, new users can be served as before at once, while those who ordered earlier still wait: the backlog isn't worked off yet. And "nobody knows" stands wherever something wasn't measured. It is never a 0.
+
+If an experiment **"contradicts itself"**, its files say things that can't all be true, such as a pass with a check that didn't hold. Then the page shows no verdict for it, whatever the files say, until somebody has found out why.
+
+- **A failed experiment doesn't fail the command.** A report about it is a good report. The command fails if the report has a hole, because a file is missing or damaged, if the files contradict each other, or if the page names you, your machine or your home folder. The page is there all the same, and says what it can't tell. Without any results, there is no page.
+- **`RUN=` can be left out** if `LAB_RUN_ID` is the one that `make gameday` had. That is for workflows.
 
 ### What to leave alone meanwhile
 

@@ -356,9 +356,8 @@ def test_everything_that_is_drawn_has_a_style_and_every_color_a_value() -> None:
     styles = (STYLES / "charts.css").read_text()
     looks = {name for names in re.findall(r'class="(.*?)"', svg(BURN)) for name in names.split()}
     assert {name for name in looks if f".{name}" not in styles} == set()
-    defined = re.findall(r"(--[\w-]+):", styles)
-    # Those of the lines are its own. The others are the page's that it is put into.
-    used = {name for name in re.findall(r"var\((--[\w-]+)\)", styles) if "line-" in name}
+    defined = re.findall(r"(--[\w-]+):", styles + (STYLES / "page.css").read_text())
+    used = {*re.findall(r"var\((--[\w-]+)\)", styles)}
     assert used
     # Once for light and once for dark.
     assert {color for color in used if defined.count(color) < 2} == set()

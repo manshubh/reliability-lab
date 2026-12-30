@@ -109,7 +109,7 @@ class Recording(Prometheus):
 
 
 def recorded(file: Path) -> Recording:
-    """The recording in a file. Each one is asked for several times, and to read it is slow.
+    """The recording in a file. A page asks for each one some eight times, and to read it is slow.
 
     So it is kept, for as long as nobody has written to the file.
     """

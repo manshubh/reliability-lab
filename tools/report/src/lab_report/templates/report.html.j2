@@ -1,0 +1,247 @@
+{# Every text here is escaped (see page.py). Only our own style and charts go in as they are. #}
+{% macro checks(rows, caption) %}
+<div class="scroll" tabindex="0" role="region" aria-label="{{ caption }}">
+<table class="checks">
+<thead><tr><th scope="col">Check</th><th scope="col">Limit</th><th scope="col">Measured</th><th scope="col">It held</th></tr></thead>
+<tbody>
+{% for row in rows %}
+<tr>
+<th scope="row">{% if row.chart %}<a href="#{{ row.chart }}">{{ row.told.what }}</a>{% else %}{{ row.told.what }}{% endif %}<small>{{ row.told.id }}</small></th>
+<td data-is="Limit">{{ row.told.limit }}{% if row.told.limit_is %}<small>that is {{ row.told.limit_is }}</small>{% endif %}</td>
+<td data-is="Measured">{{ row.told.measured }}{% for more in (row.told.measured_is, row.told.again) if more %}<small>{{ more }}</small>{% endfor %}</td>
+{% if row.told.holds is none %}
+<td data-is="It held" class="unknown">nobody knows</td>
+{% else %}
+<td data-is="It held" class="{{ 'held' if row.told.holds else 'broken' }}">{{ 'yes' if row.told.holds else 'no' }}</td>
+{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{{ headline }} · game day {{ name }}</title>
+<style>
+{{ style }}
+</style>
+</head>
+<body>
+<header>
+<p class="kicker">Game day {{ name }}{% if is_a_try %} · <strong>a quick try, which proves nothing</strong>{% endif %}</p>
+<h1>{{ headline }}</h1>
+{% if lead %}
+<p>{{ lead }}</p>
+{% endif %}
+{% if only %}
+{% if only.felt %}
+<p class="lead">{{ only.felt }}</p>
+{% endif %}
+{% if only.points %}
+<p>What we didn't expect:</p>
+<ul>
+{% for point in only.points %}
+<li>{{ point }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>{{ only.gist }}</p>
+{% endif %}
+{% endif %}
+<p>In an experiment, something in a small web shop is broken on purpose, while it has users. Then it is put back, and checks that were written down before say whether it all went as expected. That is what "passed" means here, and not that nobody noticed.</p>
+<p class="soft">{{ when }} · {% if commit %}commit <code>{{ commit }}</code>{% if dirty %}, with changes that weren't committed{% endif %}{% else %}commit not known{% endif %}{% if url %} · <a href="{{ url }}">its run on GitHub</a>{% endif %}</p>
+{% if not only %}
+<ol class="overview">
+{% for card in cards %}
+<li>
+<span class="badge {{ card.verdict }}">{{ card.badge }}</span>
+<span><a href="#{{ card.anchor }}">{{ card.name }}</a>{% if card.hypothesis %} <span class="soft">Expected: {{ card.hypothesis }}</span>{% endif %}<br>{{ card.brief }}</span>
+</li>
+{% endfor %}
+{% for each in refused %}
+<li>
+<span class="badge error">Not shown</span>
+<span>{{ each.name }}<br>{{ each.why }}</span>
+</li>
+{% endfor %}
+{% for name in without_result %}
+<li>
+<span class="badge error">No result</span>
+<span>{{ name }}<br>It was planned. The run was stopped before it began, or what it showed is lost.</span>
+</li>
+{% endfor %}
+</ol>
+{% endif %}
+</header>
+<main>
+<section>
+<h2 id="limits">What limits these numbers</h2>
+<ul>
+{% for limit in limits %}
+<li>{{ limit }}</li>
+{% endfor %}
+</ul>
+</section>
+{% for card in cards %}
+<section class="card {{ card.verdict }}" id="{{ card.anchor }}">
+<h2><span class="badge {{ card.verdict }}">{{ card.badge }}</span> {{ card.name }}</h2>
+<dl class="story">
+<dt>What we broke</dt>
+<dd>{{ card.broke }}{% if card.without %} With a protection switched off: {{ card.without }}.{% endif %}</dd>
+<dt>What we expected</dt>
+<dd>{{ card.hypothesis or 'Nobody knows any more: the run kept nothing about it.' }}</dd>
+<dt>What came out</dt>
+<dd>{{ card.meaning }} {{ card.gist }} {{ card.felt }}</dd>
+</dl>
+{% for contradiction in card.contradictions %}
+<p class="look"><strong>Contradiction:</strong> {{ contradiction }}</p>
+{% endfor %}
+{% for flag in card.flags %}
+<p class="look"><strong>Look:</strong> {{ flag }}</p>
+{% endfor %}
+{% for missing in card.missing %}
+<p class="look"><strong>Missing:</strong> {{ missing }}</p>
+{% endfor %}
+{% if card.facts %}
+<dl class="facts">
+{% for fact in card.facts %}
+<div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}<small>{{ fact.about }}</small></dd></div>
+{% endfor %}
+</dl>
+{% endif %}
+<h3>Checks</h3>
+{% if card.broken %}
+{{ checks(card.broken, 'Checks of ' ~ card.name ~ ' that did not hold') }}
+{% endif %}
+{% if card.held %}
+<details>
+<summary>{{ card.held | length }} {{ 'check' if card.held | length == 1 else 'checks' }} held</summary>
+{{ checks(card.held, 'Checks of ' ~ card.name ~ ' that held') }}
+</details>
+{% endif %}
+{% if not card.broken and not card.held %}
+<p>It never came to the checks.</p>
+{% endif %}
+<h3>What happened when</h3>
+{% if card.events %}
+<div class="scroll" tabindex="0" role="region" aria-label="Timeline of {{ card.name }}">
+<table class="timeline">
+<thead><tr><th scope="col">Since the break</th><th scope="col">UTC</th><th scope="col">What</th></tr></thead>
+<tbody>
+{% for event in card.events %}
+<tr class="{{ event.kind }}"><td>{{ event.since }}</td><td>{{ event.clock }}</td><td>{{ event.said }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+{% for unseen in card.unseen %}
+<p>{{ unseen }}</p>
+{% endfor %}
+<h3>What was measured</h3>
+{% if not card.figures and not card.folded %}
+<p>There is nothing to draw.</p>
+{% endif %}
+{% for figure in card.figures %}
+{{ figure }}
+{% endfor %}
+{% if card.folded %}
+<details>
+<summary>{{ card.folded | length }} {{ 'chart' if card.folded | length == 1 else 'charts' }} of what held</summary>
+{% for figure in card.folded %}
+{{ figure }}
+{% endfor %}
+</details>
+{% endif %}
+{% if card.spent or card.unspent %}
+<h3>The error budget it used</h3>
+{% if card.spent %}
+<div class="scroll" tabindex="0" role="region" aria-label="Error budget used in {{ card.name }}">
+<table class="numbers">
+<thead><tr><th scope="col">Promise</th><th scope="col">Bad</th><th scope="col">Mean burn rate</th><th scope="col">Minutes</th><th scope="col">Of a month's budget</th><th scope="col">Highest burn rate over 2 minutes</th></tr></thead>
+<tbody>
+{% for spent in card.spent %}
+<tr><th scope="row">{{ spent.slo }}</th><td>{{ spent.bad }}{% if spent.by %}<small>counted by {{ spent.by }}</small>{% endif %}</td><td>{{ spent.burn }}{% if spent.disputed %}<small>by today's SLO file, and {{ spent.disputed }}</small>{% endif %}</td><td>{{ spent.minutes }}{% if spent.until %}<small>{{ spent.until }}</small>{% endif %}</td><td><strong>{{ spent.share }}</strong></td><td>{{ spent.peak }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+{% if card.unspent %}
+<p>Nothing was used of the budget of {{ card.unspent | join(', ') }}.</p>
+{% endif %}
+{% endif %}
+<p class="soft">The evidence{% if card.missing %}, as far as it is there,{% endif %} is in the folder <code>{{ card.anchor }}</code> next to this page.</p>
+</section>
+{% endfor %}
+<section>
+<h2>Was the lab itself all right?</h2>
+<p>The lab is what the shop runs on, and what breaks, watches and repairs it.</p>
+{% if failures is none %}
+<p>Nobody knows what went wrong beside the experiments: the run never got to write that down.</p>
+{% elif failures %}
+<p>Something went wrong beside the experiments. No verdict knows of it:</p>
+<ul>
+{% for failure in failures %}
+<li>{{ failure }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>The run noted nothing that went wrong beside the experiments, such as traffic that wasn't sent as planned.{% if not complete %} But something is missing or can't be true: see <a href="#limits">what limits these numbers</a>.{% endif %}</p>
+{% endif %}
+<p>{{ spare }}</p>
+{% if odd %}
+<p>What somebody should look at, although it changed no verdict:</p>
+<ul>
+{% for name, flag in odd %}
+<li>{{ name }}: {{ flag }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+</section>
+<section>
+<h2>Alerts that no experiment has rung</h2>
+{% if silent is none %}
+<p>Nobody knows. What the alert sink got wasn't kept for every experiment, or the run never came to its end.</p>
+{% elif silent %}
+<p>Nobody has seen these ring in this run. So it doesn't say whether they would wake anybody.</p>
+<ul class="columns">
+{% for alert in silent %}
+<li>{{ alert }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>None: every alert that there is rang at least once.</p>
+{% endif %}
+</section>
+<section>
+<h2>Words on this page</h2>
+<dl class="story">
+<dt>Error budget</dt>
+<dd>One of the shop's promises, {{ example.name }}, says that {{ example.says }}. The other {{ example.rest }}, over 30 days, are its error budget. Failures use it up.</dd>
+<dt>Burn rate</dt>
+<dd>How fast that happens: the share that goes wrong, divided by the share that may. At 1, the budget lasts for exactly the 30 days. At 10, it is gone after 3. An experiment uses its mean burn rate × minutes / 43,200 of a month's budget, as a month has 43,200 minutes. No check judges that share. It is here to show what such a failure would cost.</dd>
+<dt>Users and gateway</dt>
+<dd>The gateway is the door to the shop. It counts the answers that it gives. When it is gone itself, it counts nothing, and looks perfect. So the users count as well, and the worse of the two is what matters.</dd>
+<dt>Charts</dt>
+<dd>The shaded part is the time of the fault. The dotted line is a limit. Where it is thick, a check looked at what was measured, and nowhere else. The dot is the highest value there. What is higher elsewhere wasn't judged. A line that breaks off means that nobody knows, for example because nobody got an answer.</dd>
+<dt>Fast and slow alerts</dt>
+<dd>A fast one rings when a promise burns at over {{ burns.fast.rate }} for the last {{ burns.fast.long }}, and a slow one at over {{ burns.slow.rate }} for the last {{ burns.slow.long }}. So the one tells of a big failure soon, and the other of a smaller one that goes on.</dd>
+{% if has_no_alerts %}
+<dt>Alert sink</dt>
+<dd>Where the alerts go in this lab. In real life, that would be somebody's phone.</dd>
+{% endif %}
+</dl>
+</section>
+</main>
+<footer>
+<p class="soft">All times are UTC. Made from the run's folder by <code>make report</code>.</p>
+</footer>
+</body>
+</html>
