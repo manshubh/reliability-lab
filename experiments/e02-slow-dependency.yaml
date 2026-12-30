@@ -16,8 +16,8 @@ during:
   - {id: browse-latency, slo: browse-latency, burn_below: 1}
   - {id: browse-availability, slo: browse-availability, burn_below: 1}
   # Not "below 1": an order that needs a new connection to the database takes over
-  # 2 seconds now, and is refused. That is about one in 200 (measured), and so few
-  # must not ring an alert, which happens from 6 on.
+  # 2 seconds now, and is refused. That is about one in 90 (15 of some 1,320, in each
+  # of two runs), and so few must not ring an alert, which happens from 6 on.
   - {id: orders-accepted, slo: place-order-availability, burn_below: 6}
   # Slower answers keep connections busy for longer. A pool has 8, so this allows 7
   # at once: with all 8 in use, requests start to wait for one.
@@ -30,8 +30,9 @@ alerts:
   # are promised. That it is slow is no news: that somebody is told, is the test.
   - {alert: PlaceOrderLatencyFastBurn, within: 2m}
   - {alert: PlaceOrderLatencySlowBurn, within: 3m}
-  # Viewing an order asks once, which comes close to the 250 ms promised. How often
-  # it takes longer hasn't been measured, so both may ring, and neither has to.
+  # Viewing an order asks once, which comes close to the 250 ms promised. It took
+  # longer for 57 of 440 in one run and for 40 in another, and the fast alert rang in
+  # the first only: that is right at its limit. So both may ring, and neither has to.
   - {alert: ViewOrderLatencyFastBurn, within: 2m, optional: true}
   - {alert: ViewOrderLatencySlowBurn, within: 3m, optional: true}
 abort_if:
